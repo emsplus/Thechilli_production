@@ -43,6 +43,10 @@ TABLE_QR_TABLES: tuple[str, ...] = (  # table QR codes and guest reviews (c5e7a9
     "table_qr_settings", "table_qr_links", "table_reviews")
 STAFF_DEVICE_TABLES: tuple[str, ...] = (  # docs/STAFF_PIN_DEVICES_API.md (f1a3c5e7b9d2); = models/devices.NEW_TABLES
     "login_devices", "counter_devices", "staff_pins", "staff_pin_sessions", "pin_lockouts")
+LEAVE_TABLES: tuple[str, ...] = ("leave_types", "leave_balances", "leave_requests")  # staff leave (a3f5c7e9b1d4, docs/LEAVES.md); = models/leave.NEW_TABLES
+PAYROLL_TABLES: tuple[str, ...] = ("salary_structures", "payslips")  # payroll v1 (b6a8d0c2e4f7, docs/PAYROLL.md); = models/payroll.NEW_TABLES
+FACE_TABLES: tuple[str, ...] = ("face_enrollments", "face_challenges", "face_frames")  # face check-in v1 (c7b9e1d3f5a2, docs/FACE_ATTENDANCE.md); = models/face.NEW_TABLES
+PUSH_TABLES: tuple[str, ...] = ("push_subscriptions",)  # web push v1 (d1e3f5a7b9c2, docs/BILL_NOTIFICATIONS.md); = models/push.NEW_TABLES
 LATER_DIRECT_TABLES: tuple[str, ...] = (
     "outlets", "user_outlet_access",  # PR 4 (a4f1c2d3e5b6), PR 7 (f9c6b7d8e0a1)
     # inventory / procurement (revision 7a2e9c4b1d60, models/inventory.py NEW_TABLES)
@@ -64,6 +68,10 @@ LATER_DIRECT_TABLES: tuple[str, ...] = (
     *STAFF_DEVICE_TABLES,  # device sessions, counter devices, staff PINs (f1a3c5e7b9d2)
     *VOICE_WAKE_TABLES,  # testing-phase wake-word samples (b8d2f4a6c0e3)
     *TABLE_QR_TABLES,  # table QR codes and guest reviews (c5e7a9b1d3f6)
+    *LEAVE_TABLES,  # staff leave: types, balances, requests (a3f5c7e9b1d4)
+    *PAYROLL_TABLES,  # payroll v1: salary structures, payslips (b6a8d0c2e4f7)
+    *FACE_TABLES,  # face check-in v1: enrollments, challenges, frames (c7b9e1d3f5a2)
+    *PUSH_TABLES,  # web push v1: subscriptions (d1e3f5a7b9c2)
 )
 DIRECT_TABLES: tuple[str, ...] = DIRECT_TABLES_3A + LATER_DIRECT_TABLES
 

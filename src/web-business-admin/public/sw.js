@@ -110,3 +110,28 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fetch(req).catch(async () => (await (await caches.open(SHELL)).match(url.pathname)) || Response.error()));
   }
 });
+
+/* Web Push (docs/BILL_NOTIFICATIONS.md of pos-service): payload is JSON {title, body, data}, sent by pos-service
+   services/push.py. Shown even while the app/PWA is fully closed -- that is the point of push over an in-app poll. */
+self.addEventListener("push", (event) => {
+  let payload = { title: "TheChilli", body: "" };
+  try { payload = { ...payload, ...event.data.json() }; } catch { /* a push with no/odd body: show the generic title */ }
+  event.waitUntil(self.registration.showNotification(payload.title, {
+    body: payload.body,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: payload.data || {},
+    tag: payload.data?.bill_id ? `bill-${payload.data.bill_id}` : undefined, // replaces, not stacks, a retry of the same bill
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = event.notification.data?.type === "bill_finalized" ? "/orders" : "/";
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = all.find((c) => new URL(c.url).origin === self.location.origin);
+    if (existing) { await existing.focus(); if ("navigate" in existing) await existing.navigate(path); return; }
+    await self.clients.openWindow(path);
+  })());
+});

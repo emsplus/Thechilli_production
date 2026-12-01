@@ -2,13 +2,29 @@ import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
-
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator, model_serializer, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    computed_field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.core import password_policy
-from app.models.core import MENU_DESCRIPTION_MAX, KotStatus, OrderStatus, OrderType, PaymentMethod, Role
+from app.models.core import (
+    MENU_DESCRIPTION_MAX,
+    KotStatus,
+    OrderStatus,
+    OrderType,
+    PaymentMethod,
+    Role,
+)
 
 
 class ORM(BaseModel):
@@ -226,7 +242,7 @@ class CategoryOut(ORM):
 class VariantIn(BaseModel):
     id: uuid.UUID | None = None  # on update: an existing variant of this item; omitted = new variant
     name: str = Field(min_length=1, max_length=100)
-    price_delta: Decimal = Field(default=Decimal("0"), max_digits=12, decimal_places=2)
+    price_delta: Decimal = Field(default=Decimal(0), max_digits=12, decimal_places=2)
     is_default: bool = False  # the option an order line gets when it names none (at most one per item)
 
 
@@ -298,16 +314,21 @@ class ItemIn(_MenuMeta):
     gst_rate_code: str | None = Field(default=None, max_length=20)
     # On update, None (omitted) leaves variants unchanged; a list is the complete new set.
     variants: list[VariantIn] | None = None
+    # docs/MENU_QUICK_CODES.md: None = false on create / unchanged on update.
+    is_favorite: bool | None = None
 
 
 class ItemPatch(_MenuMeta):
     """PATCH /menu/items/{id}: the descriptive fields only (price, name and tax keep their audited PUT). At least one field."""
     model_config = ConfigDict(extra="forbid")
+    # docs/MENU_QUICK_CODES.md: bumps the item to the front of GET /menu/items (favourites first), so it lands on the
+    # lowest POS quick-code. Omitted = unchanged.
+    is_favorite: bool | None = None
 
     @model_validator(mode="after")
     def _something(self):
         if not self.model_fields_set:
-            raise ValueError("send food_type and/or description")
+            raise ValueError("send food_type, description and/or is_favorite")
         return self
 
 
@@ -338,6 +359,8 @@ class ItemOut(ORM):
     sold_out: bool = False
     default_variant_id: uuid.UUID | None = None
     base_orderable: bool = True
+    # docs/MENU_QUICK_CODES.md: favourites sort first in GET /menu/items, landing on the lowest POS quick-code.
+    is_favorite: bool = False
 
     @field_validator("variants", mode="before")
     @classmethod
@@ -367,8 +390,8 @@ class RestaurantOut(ORM):
     tax_number_label: str = "GSTIN"
     prices_include_tax: bool = False
     vat_registered: bool = True
-    service_charge_percent: Decimal = Decimal("0")
-    max_cashier_discount_percent: Decimal = Decimal("10")
+    service_charge_percent: Decimal = Decimal(0)
+    max_cashier_discount_percent: Decimal = Decimal(10)
     bill_amend_days: int = 30
     allow_negative_stock: bool = True
     kitchen_target_minutes: int = 15  # minutes after which a kitchen ticket / open order shows as late (5-120)
@@ -541,7 +564,7 @@ class OrderOut(ORM):
     customer_id: uuid.UUID | None = None
     status: OrderStatus
     lines: list[OrderLineOut]
-    subtotal: Decimal = Decimal("0")  # tax-exclusive; set by route, tax computed at billing
+    subtotal: Decimal = Decimal(0)  # tax-exclusive; set by route, tax computed at billing
     cancel_reason: str | None = None
     cancelled_at: datetime | None = None
     created_at: datetime | None = None
@@ -677,7 +700,7 @@ class BillPreviewOut(BaseModel):
     discount_amount: Decimal  # TOTAL discount: offers + the manual discount
     discount_reason: str | None
     offers: list[AppliedOfferOut] = []  # automatic offers applied (empty when none is configured / applies)
-    offer_amount: Decimal = Decimal("0")
+    offer_amount: Decimal = Decimal(0)
     service_charge_amount: Decimal
     service_charge_percent: Decimal
     service_charge: PreviewLineOut | None
@@ -688,7 +711,7 @@ class BillPreviewOut(BaseModel):
     currency: str
     prices_include_tax: bool
     vat_registered: bool
-    round_off: Decimal = Decimal("0")  # India GST only: total = subtotal + tax_amount + round_off
+    round_off: Decimal = Decimal(0)  # India GST only: total = subtotal + tax_amount + round_off
     place_of_supply: str | None = None
     document_type: str | None = None
     country: str
@@ -740,10 +763,10 @@ class RefundOut(ORM):
     credit_note_number: str
     amount: Decimal
     tax_amount: Decimal
-    round_off: Decimal = Decimal("0")
+    round_off: Decimal = Decimal(0)
     reason: str
     kind: str = "refund"   # "amendment" = the credit note that cancels a corrected bill, "void" = a voided bill's (not partial refunds)
-    payout_amount: Decimal = Decimal("0")
+    payout_amount: Decimal = Decimal(0)
     payout_method: str | None = None
 
 
@@ -762,12 +785,12 @@ class BillOut(ORM):
     country: str = "IN"
     prices_include_tax: bool = False
     vat_registered: bool = True
-    discount_amount: Decimal = Decimal("0")
+    discount_amount: Decimal = Decimal(0)
     discount_reason: str | None = None
-    offer_amount: Decimal = Decimal("0")  # part of discount_amount that came from automatic offers
+    offer_amount: Decimal = Decimal(0)  # part of discount_amount that came from automatic offers
     offers: dict | None = None  # {"applied": [{offer_id, name, label, amount}], "manual_amount", "manual_reason"}; null = none
-    service_charge_amount: Decimal = Decimal("0")
-    service_charge_percent: Decimal = Decimal("0")
+    service_charge_amount: Decimal = Decimal(0)
+    service_charge_percent: Decimal = Decimal(0)
     tax_breakdown: list[TaxBreakdownRow] | None = None  # null on bills finalized before the tax breakdown existed
     # India GST (tax_mode 'gst_engine'); defaults elsewhere. total = subtotal + tax_amount + round_off.
     tax_mode: str = "off"
@@ -776,12 +799,12 @@ class BillOut(ORM):
     customer_gstin: str | None = None
     customer_state_code: str | None = None
     place_of_supply: str | None = None
-    cgst_amount: Decimal = Decimal("0")
-    sgst_amount: Decimal = Decimal("0")
-    igst_amount: Decimal = Decimal("0")
-    round_off: Decimal = Decimal("0")
-    packaging_amount: Decimal = Decimal("0")
-    delivery_amount: Decimal = Decimal("0")
+    cgst_amount: Decimal = Decimal(0)
+    sgst_amount: Decimal = Decimal(0)
+    igst_amount: Decimal = Decimal(0)
+    round_off: Decimal = Decimal(0)
+    packaging_amount: Decimal = Decimal(0)
+    delivery_amount: Decimal = Decimal(0)
     lines: list[BillLineOut]
     payments: list[PaymentOut]
     refunds: list[RefundOut]
@@ -790,8 +813,8 @@ class BillOut(ORM):
     table_label: str | None = None
     order_type: str | None = None
     cashier_name: str | None = None
-    paid: Decimal = Decimal("0")
-    balance_due: Decimal = Decimal("0")
+    paid: Decimal = Decimal(0)
+    balance_due: Decimal = Decimal(0)
     # Amendments (see services/amend.py). sale_at = the sale's own date/time (kept by replacements);
     # finalized_at = when this record was posted.
     status: str = "active"

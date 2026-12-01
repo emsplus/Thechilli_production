@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -13,13 +14,44 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.permissions import P
 from app.models.core import (
-    Bill, BillLine, CashSession, Category, InvoiceSequence, MenuItem, Order, Outlet, OrderStatus, Payment, PaymentMethod,
-    Refund, Restaurant, TaxRate, User, Customer, DiningTable,
+    Bill,
+    BillLine,
+    CashSession,
+    Category,
+    Customer,
+    DiningTable,
+    InvoiceSequence,
+    MenuItem,
+    Order,
+    OrderStatus,
+    Outlet,
+    Payment,
+    PaymentMethod,
+    Refund,
+    Restaurant,
+    TaxRate,
+    User,
 )
-from app.services import audit, business_time, gst, inventory, kitchen, localisation as L, modifiers, order_rules, outlets, tax, wallet
-from app.services.order_rules import RuleError
-from app.services import feature_access
+from app.services import (
+    audit,
+    business_time,
+    feature_access,
+    gst,
+    inventory,
+    kitchen,
+    modifiers,
+    order_rules,
+    outlets,
+    push,
+    tax,
+    wallet,
+)
+from app.services import localisation as L
 from app.services import offers as offers_svc
+from app.services.money import fmt_inr
+
+log = logging.getLogger("app.billing")
+from app.services.order_rules import RuleError
 from app.services.outlets import seller_details as outlets_seller
 
 PAISA = Decimal("0.01")
@@ -314,7 +346,9 @@ def preview_bill(db: Session, p, order_id: uuid.UUID, discount=None, service_cha
 
 def _auto_print(bill: Bill, user_id, existing: bool = False) -> None:
     try:
-        from app.services import printing  # local import: printing pulls in the renderers
+        from app.services import (
+            printing,  # local import: printing pulls in the renderers
+        )
         printing.after_finalize(bill, user_id, existing=existing)
     except Exception:  # pragma: no cover - printing.after_finalize already swallows; belt and braces
         import logging
@@ -407,13 +441,15 @@ def _replace_bill(db: Session, p, order: Order, bill: Bill, discount, service_ch
                   step_up: bool = False) -> Bill:
     """Correct an UNPAID bill to the new discount / service charge in one step: credit note + replacement bill (services/amend.py),
     so the invoice-number series stays gap-free and nothing is deleted. Idempotent: the same change again replays."""
-    from app.services import amend as amend_svc  # local import: amend imports this module
     from app.schemas.amend import AmendIn
+    from app.services import (
+        amend as amend_svc,  # local import: amend imports this module
+    )
     if not p.can(P.BILLS_DISCOUNT):
         raise RuleError(403, "manager_required", "You cannot change a discount. Ask a manager.")
     _open_bill_guard(db, p, bill)
     restaurant = db.get(Restaurant, order.restaurant_id)
-    _check_discount_cap(p, restaurant, discount, sum((l.line_total for l in bill.lines), Decimal("0")), step_up)
+    _check_discount_cap(p, restaurant, discount, sum((l.line_total for l in bill.lines), Decimal(0)), step_up)
     if not service_charge and (bill.service_charge_amount or 0) > 0 and not p.can(P.BILLS_DISCOUNT):
         raise HTTPException(403, "You cannot remove the service charge. Ask a manager.")
     why = " ".join((reason or "").split()) or (
@@ -448,14 +484,14 @@ def _keep_service_charge(db: Session, bill: Bill, service_charge: bool | None) -
 def preview_open_bill_discount(db: Session, p, bill_id: uuid.UUID, discount, service_charge: bool | None = None) -> dict:
     """The exact bill an open (unpaid) bill would become with this discount (None = no discount): same engine, same numbers
     as apply_open_bill_discount, nothing persisted. Same shape as the bill preview of an order."""
-    from app.services import amend as amend_svc
     from app.schemas.amend import AmendLineIn, AmendPreviewIn
+    from app.services import amend as amend_svc
     if not p.can(P.BILLS_DISCOUNT):
         raise HTTPException(403, "You cannot give discounts. Ask a manager.")
     _, bill = _open_bill(db, p, bill_id)
     _open_bill_guard(db, p, bill)
     restaurant = db.get(Restaurant, bill.restaurant_id)
-    _check_discount_cap(p, restaurant, discount, sum((l.line_total for l in bill.lines), Decimal("0")), step_up=False)
+    _check_discount_cap(p, restaurant, discount, sum((l.line_total for l in bill.lines), Decimal(0)), step_up=False)
     body = AmendPreviewIn(lines=[AmendLineIn(bill_line_id=l.id, item_id=l.item_id, quantity=l.quantity) for l in bill.lines],
                           discount=discount, service_charge=_keep_service_charge(db, bill, service_charge))
     pl = amend_svc.plan(db, p, bill, body, db_now(db))
@@ -492,6 +528,19 @@ def apply_open_bill_discount(db: Session, p, bill_id: uuid.UUID, discount, servi
     if current.status == "active" and _same_request(db, current, discount, sc):
         return current  # idempotent: this is already the bill that stands
     return _replace_bill(db, p, order, current, discount, sc, reason, step_up=step_up)
+
+
+def _notify_bill_finalized(db: Session, p, bill: Bill) -> None:
+    """Web Push to owner/manager (docs/BILL_NOTIFICATIONS.md): best-effort, never raises -- a dead subscription or an
+    unreachable push service must not turn a successful bill into a failed request."""
+    try:
+        where = bill.table_label or bill.order_type.replace("_", " ").title()
+        push.notify_restaurant(db, p.restaurant_id, "Bill cut",
+                               f"{where} · {fmt_inr(bill.total)} · {bill.invoice_number}",
+                               {"type": "bill_finalized", "bill_id": str(bill.id), "order_id": str(bill.order_id),
+                                "invoice_number": bill.invoice_number})
+    except Exception as e:  # noqa: BLE001 -- see docstring
+        log.warning("bill-finalized push notification failed: %s", e)
 
 
 def finalize_bill(db: Session, p, order_id: uuid.UUID, discount=None, service_charge: bool = True,
@@ -603,6 +652,7 @@ def finalize_bill(db: Session, p, order_id: uuid.UUID, discount=None, service_ch
                      {"percent": str(restaurant.service_charge_percent)})
     db.commit()
     _auto_print(bill, p.user_id)  # after the commit, own session, never raises: printing cannot fail a sale
+    _notify_bill_finalized(db, p, bill)  # after the commit too: the push must never claim a bill exists before it is actually saved
     return bill
 
 
@@ -627,12 +677,12 @@ def _kitchen_first(db: Session, p, order: Order, skip_reason: str | None) -> Non
 
 
 def paid_total(bill: Bill) -> Decimal:
-    return sum((x.amount for x in bill.payments), Decimal("0"))
+    return sum((x.amount for x in bill.payments), Decimal(0))
 
 
 def refunded_total(bill: Bill) -> Decimal:
     """Normal refunds only: the full-reversal credit note of an amendment is not a refund of money."""
-    return sum((x.amount for x in bill.refunds if x.kind == "refund"), Decimal("0"))
+    return sum((x.amount for x in bill.refunds if x.kind == "refund"), Decimal(0))
 
 
 def _same_bill(prior, bill: Bill) -> None:

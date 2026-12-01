@@ -10,7 +10,17 @@ All three are tenant tables (RLS: app/core/rls.py TABLE_QR_TABLES)."""
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, SmallInteger, String, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,6 +36,9 @@ class TableQrSettings(Base):
     restaurant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("restaurants.id"), primary_key=True)
     menu_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     reviews_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Customer self-ordering (docs/TABLE_QR_ORDERING.md): off by default -- a table-bound QR becomes a cart that sends
+    # straight to the kitchen like a waiter's own order; payment is still at the counter (no online checkout in v1).
+    ordering_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     google_review_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     general_gen: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -65,4 +78,4 @@ class TableReview(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-__all__ = ["TableQrSettings", "TableQrLink", "TableReview", "NEW_TABLES", "REVIEW_COMMENT_MAX"]
+__all__ = ["NEW_TABLES", "REVIEW_COMMENT_MAX", "TableQrLink", "TableQrSettings", "TableReview"]

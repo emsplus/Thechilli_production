@@ -394,4 +394,27 @@ export const api = {
   /** POST /orders/{id}/bill-preview (needs bills.finalize): the exact totals the bill would have now, offers included. */
   billPreview: (id: string) => post<BillPreview>(`/orders/${id}/bill-preview`, { apply_offers: true }),
   mergeOrders: (id: string, intoOrderId: string) => post<ServerOrder>(`/orders/${id}/merge`, { into_order_id: intoOrderId }),
+  /** GET /face/status: `null` when face check-in is off on this server (pos-service FACE_ENABLED=false) or not permitted. */
+  faceStatus: async (): Promise<{ enrolled: boolean; enrolled_at: string | null } | null> => optional("/face/status"),
+  /** GET /push/vapid-public-key: "" when this server has no VAPID keys configured, or this role cannot subscribe (403). */
+  pushVapidPublicKey: async (): Promise<string> => {
+    try {
+      const r = await optional<{ public_key: string }>("/push/vapid-public-key");
+      return r?.public_key ?? "";
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) return "";
+      throw e;
+    }
+  },
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; user_agent?: string }) => post<void>("/push/subscribe", sub),
+  pushUnsubscribe: (endpoint: string) => post<void>("/push/unsubscribe", { endpoint }),
+  /** POST /face/challenge: a fresh, single-use liveness challenge (valid ~2 minutes). `purpose`: "enroll" | "attendance" | "verify". */
+  faceChallenge: (purpose: "enroll" | "attendance" | "verify") => post<{ challenge_id: string; steps: string[]; expires_in: number }>("/face/challenge", { purpose }),
+  /** POST /face/enroll: the one-time front/left/right capture set. `consent` must be true (the person was shown and
+   *  agreed to the consent text, docs/FACE_ATTENDANCE.md of pos-service) or the server refuses it (422). 409 if already
+   *  enrolled, or if this face matches another account. */
+  faceEnroll: (challengeId: string, captures: { angle: string; photo_base64: string }[], consent: boolean) =>
+    post<{ enrolled: boolean; enrolled_at: string | null }>("/face/enroll", { challenge_id: challengeId, captures, consent }),
+  /** POST /face/me/reset: withdraws the caller's own face enrolment (DPDP Act 2023 -- consent may be withdrawn any time). */
+  faceResetSelf: () => post<void>("/face/me/reset"),
 };

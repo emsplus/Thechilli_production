@@ -4,15 +4,35 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import current_principal, P, Principal, require_perm
+from app.api.deps import P, Principal, current_principal, require_perm
 from app.core.config import settings
 from app.core.db import get_db
 from app.models.core import Category, DiningTable, MenuItem, MenuVariant, Restaurant
 from app.schemas.common import (
-    CategoryIn, CategoryOrderIn, CategoryOut, CategoryPatch, ItemActiveIn, ItemIn, ItemOut, ItemPatch, SoldOutIn, TableIn,
-    TaxKindsIn, TableOut, TablePatch, VariantIn,
+    CategoryIn,
+    CategoryOrderIn,
+    CategoryOut,
+    CategoryPatch,
+    ItemActiveIn,
+    ItemIn,
+    ItemOut,
+    ItemPatch,
+    SoldOutIn,
+    TableIn,
+    TableOut,
+    TablePatch,
+    TaxKindsIn,
+    VariantIn,
 )
-from app.services import audit, business_type, manage, menu_images, modifiers, order_rules, outlets
+from app.services import (
+    audit,
+    business_type,
+    manage,
+    menu_images,
+    modifiers,
+    order_rules,
+    outlets,
+)
 
 router = APIRouter(tags=["menu"])
 
@@ -66,7 +86,10 @@ def list_items(category_id: uuid.UUID | None = None, include_inactive: bool = Fa
     if category_id:
         q = q.where(MenuItem.category_id == category_id)
     # variants in one query for the whole menu, not one per item (BREAK_BACKEND_REPORT.md P1: 107 statements for 100 items)
-    return _items_out(db, p, db.scalars(q.options(selectinload(MenuItem.variants)).order_by(MenuItem.name)).all())
+    # Favourites first (docs/MENU_QUICK_CODES.md): the POS numeric quick-code is each item's position in this very
+    # order, so a favourited item always lands on the lowest, fastest-to-type code.
+    q = q.order_by(MenuItem.is_favorite.desc(), MenuItem.name)
+    return _items_out(db, p, db.scalars(q.options(selectinload(MenuItem.variants))).all())
 
 
 def _items_out(db: Session, p: Principal, items) -> list[ItemOut]:
@@ -98,7 +121,7 @@ def create_item(data: ItemIn, p: Principal = Depends(require_perm(P.MENU_MANAGE)
     item = MenuItem(restaurant_id=p.restaurant_id, category_id=data.category_id,
                     name=data.name, price=data.price, tax_kind=data.tax_kind or "standard",
                     hsn=data.hsn, supply_type=data.supply_type or "restaurant", gst_rate_code=data.gst_rate_code,
-                    food_type=data.food_type, description=data.description,
+                    food_type=data.food_type, description=data.description, is_favorite=data.is_favorite or False,
                     variants=[MenuVariant(name=v.name, price_delta=v.price_delta, is_default=v.is_default)
                               for v in _one_default(data.variants or [])])
     db.add(item)
@@ -129,7 +152,7 @@ def update_item(item_id: uuid.UUID, data: ItemIn, p: Principal = Depends(require
     if data.tax_kind is not None and data.tax_kind != item.tax_kind:
         detail["tax_kind"] = {"old": item.tax_kind, "new": data.tax_kind}
         item.tax_kind = data.tax_kind
-    for k in ("hsn", "supply_type", "gst_rate_code"):  # India GST fields: omitted = unchanged
+    for k in ("hsn", "supply_type", "gst_rate_code", "is_favorite"):  # India GST fields + favourite: omitted = unchanged
         v = getattr(data, k)
         if v is not None and v != getattr(item, k):
             detail[k] = {"old": getattr(item, k), "new": v}
@@ -186,10 +209,14 @@ def set_item_active(item_id: uuid.UUID, data: ItemActiveIn, p: Principal = Depen
 @router.patch("/menu/items/{item_id}", response_model=ItemOut)
 def patch_item(item_id: uuid.UUID, data: ItemPatch, p: Principal = Depends(require_perm(P.MENU_MANAGE)),
                db: Session = Depends(get_db)):
-    """Menu metadata only (docs/MENU_META.md): `{food_type?, description?}`, omitted = unchanged, null = clear. Archived items
-    can be edited too. Audited as item.update only when something changed; a no-op is idempotent (the demo seed re-runs it)."""
+    """Menu metadata and favourite (docs/MENU_META.md, docs/MENU_QUICK_CODES.md): `{food_type?, description?,
+    is_favorite?}`, omitted = unchanged, null clears food_type/description. Archived items can be edited too. Audited as
+    item.update only when something changed; a no-op is idempotent (the demo seed re-runs it)."""
     item = _own_item(db, p, item_id)
     changes = _apply_meta(item, data.meta_sent())
+    if data.is_favorite is not None and data.is_favorite != item.is_favorite:
+        changes["is_favorite"] = {"old": item.is_favorite, "new": data.is_favorite}
+        item.is_favorite = data.is_favorite
     if changes:
         audit.record(db, p, "item.update", "menu_item", item.id, changes)
     db.commit()

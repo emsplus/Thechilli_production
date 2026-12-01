@@ -13,6 +13,10 @@ import { lockState, prefs } from "@/lib/lock/state";
 import { useQueue } from "@/lib/sync";
 import { useDialogFocus } from "@/lib/dialogFocus";
 import { isShiftRef } from "@/lib/orderEntries";
+import { useFaceStatus } from "@/lib/face";
+import { FaceCheckSheet } from "@/components/FaceCheckSheet";
+import { api } from "@/lib/api";
+import { disablePush, enablePush, pushState, type PushState } from "@/lib/push";
 
 type Ask = { title: string; len: number | null; run: (pin: string) => Promise<string | null> };
 
@@ -64,6 +68,27 @@ export default function Security() {
   const [note, setNote] = useState<string | null>(null);
   const [auto, setAuto] = useState<AutoLock>(() => prefs.autoLock());
   useEffect(() => { void biometricInfo().then((b) => setBio(b.available ? b : null)); }, []);
+  const [faceRefresh, setFaceRefresh] = useState(0);
+  const { status: face } = useFaceStatus(faceRefresh);
+  const [faceSheet, setFaceSheet] = useState(false);
+  async function withdrawFaceConsent() {
+    if (!confirm("Delete your enrolled face data? Clock in/out goes back to the plain button until you set it up again.")) return;
+    await api.faceResetSelf();
+    setFaceRefresh((n) => n + 1);
+    setNote("Your face data was deleted.");
+  }
+
+  const [push, setPush] = useState<PushState | "loading">("loading");
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => { void pushState().then(setPush); }, []);
+  async function togglePush(on: boolean) {
+    setPushBusy(true);
+    try {
+      if (on) { await enablePush(); setNote("Notifications are on for this phone."); }
+      else { await disablePush(); setNote("Notifications are off for this phone."); }
+    } catch (e) { setNote(e instanceof Error ? e.message : "Could not change this."); }
+    finally { setPushBusy(false); setPush(await pushState()); }
+  }
   const unsent = ops.filter((o) => o.status !== "synced" && !isShiftRef(o.order_ref)).length;
   const gone = (r: PinResult) => { if (!r.ok && r.reason === "wiped") { setAsk(null); router.replace("/login"); } };
 
@@ -150,10 +175,41 @@ export default function Security() {
           <button className="btn block" style={{ marginBottom: 10 }} onClick={mpinOff}>Turn off MPIN</button>
         </>
       )}
+      {face.offered && (
+        <>
+          <h2 className="sec">Face check-in</h2>
+          {face.enrolled ? (
+            <div className="card row between">
+              <div className="grow"><strong>Face check-in is set up</strong><div className="small muted">Clock in/out verifies it&apos;s you.</div></div>
+              <button className="btn" onClick={() => void withdrawFaceConsent()}>Withdraw</button>
+            </div>
+          ) : (
+            <div className="card">
+              <strong>Not set up</strong>
+              <p className="small muted">Clock in/out works with the plain button either way; this adds a face check for extra certainty.</p>
+              <button className="btn block" onClick={() => setFaceSheet(true)}>Set up face check-in</button>
+            </div>
+          )}
+        </>
+      )}
+      {push !== "loading" && push !== "unsupported" && push !== "unavailable" && (
+        <>
+          <h2 className="sec">Notifications</h2>
+          {push === "denied" ? (
+            <div className="card"><strong>Blocked</strong><p className="small muted">Notifications are blocked for this site. Allow them in your browser&apos;s site settings, then reload the app.</p></div>
+          ) : (
+            <div className="card row between">
+              <div className="grow"><strong>Bill notifications</strong><div className="small muted">Get notified on this phone when a bill is cut, even if the app is closed.</div></div>
+              <button className="switch" role="switch" aria-checked={push === "on"} aria-label="Bill notifications" disabled={pushBusy} onClick={() => void togglePush(push !== "on")}><i /></button>
+            </div>
+          )}
+        </>
+      )}
       <h2 className="sec">This phone</h2>
       <button className="btn danger block" onClick={() => void signOut()}>Sign out of this phone</button>
       <p className="small muted">Ends this phone&apos;s session and removes the MPIN and saved sign-in.</p>
       {ask && <PinSheet key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
+      {faceSheet && <FaceCheckSheet mode="enroll" onClose={() => setFaceSheet(false)} onEnrolled={() => setFaceRefresh((n) => n + 1)} />}
     </AppShell>
   );
 }

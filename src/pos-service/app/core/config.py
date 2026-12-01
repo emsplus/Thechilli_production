@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     review_per_ip_per_hour: int = 15  # review submissions per client IP over all tables / restaurants
     review_per_table_per_hour: int = 60  # review submissions per QR (flood guard: a leaked code cannot fill the list)
     review_lookup_per_ip_per_minute: int = 30  # unknown / invalid review tokens per client IP before a short lockout
+    # Customer self-ordering (docs/TABLE_QR_ORDERING.md): off per restaurant by default (TableQrSettings.ordering_enabled).
+    table_qr_order_per_ip_table_per_hour: int = 10  # orders per client IP and table (a phone placing several rounds)
+    table_qr_order_per_table_per_hour: int = 40  # orders per table overall (flood guard: a leaked/shared QR cannot spam the kitchen)
 
     gemini_api_key: str = ""
     # Test hook, off by default: a folder of `<sha256 of the uploaded file>.json` files (an `Extracted` each). A scan whose file
@@ -133,8 +136,36 @@ class Settings(BaseSettings):
     gemini_recipe_model: str = ""
     gemini_recipe_thinking: str = "low"
     # ---- provider choice (docs/AI_PROVIDERS.md). Keys come ONLY from the environment and are never logged, stored or returned.
-    # AI_OCR_PROVIDER: gemini | xai | auto (auto = xai when its key is set, else gemini). Invoice / bill scanning.
+    # AI_OCR_PROVIDER: gemini | xai | tesseract | auto (auto = xai when its key is set, else gemini when configured, else
+    # tesseract). "tesseract" needs no key and no network: a local OCR engine (the `tesseract` binary) plus a deterministic,
+    # rule-based reader of its word boxes (app/services/ocr_tesseract.py) -- free, but it only transcribes and infers columns
+    # by position; it is not a trained model and reads a messy / handwritten bill worse than Gemini or Grok.
     ai_ocr_provider: str = "auto"
+    # Language pack(s) tesseract reads with ("eng", or "eng+hin" once `tesseract-ocr-hin` / the Hindi traineddata is
+    # installed on the server -- an unknown pack makes every tesseract scan fail at startup, see check_config).
+    ocr_tesseract_lang: str = "eng"
+
+    # ---- face check-in v1 (docs/FACE_ATTENDANCE.md): ArcFace (insightface buffalo_l, downloaded on first use, ~280MB) +
+    # two bundled MiniFASNet anti-spoofing models (app/ml/antispoof). Ported from the EMS codebase's tuned values.
+    face_enabled: bool = False  # the whole feature (enroll / challenge / verify / attendance face proof) is OFF by default:
+    # it stores biometric data, so DPDP/legal review and the owner's explicit consent flow must exist before it goes live.
+    face_match_similarity_threshold: float = 0.42  # cosine similarity: a verify / attendance face counts as a match at or above this
+    face_replay_similarity: float = 0.99  # a frame this close to one already accepted is the same picture sent again
+    face_detection_size: int = 320  # the square ArcFace detects faces at (pixels); bigger = slower, catches smaller faces
+    face_quick_check: bool = True  # one straight-on frame (passive anti-spoofing only) is enough for a routine check-in
+    face_parallel_checks: int = 0  # at most this many face checks run inference at once (0 = one per CPU core)
+    face_threads_per_check: int = 1  # ONNX Runtime intra-op threads per check (keeps simultaneous check-ins from fighting over the CPU)
+    face_quick_min_real: float = 0.90  # below this anti-spoofing "real" score, a quick check is not accepted (asks for the head turn instead)
+    face_spoof_refuse: float = 0.30  # below this, a quick check is refused outright as "looks like a photo or a screen"
+    face_spot_check_rate: float = 0.10  # fraction of quick checks that get the full head-turn challenge anyway, picked at random
+
+    # ---- Web Push for owner/manager (docs/BILL_NOTIFICATIONS.md): e.g. "a bill was cut", delivered even with the
+    # app/PWA closed. One VAPID keypair per backend deployment (not per restaurant). Generate with:
+    #   uv run python -c "from py_vapid import Vapid02; v=Vapid02(); v.generate_keys(); ..."  (see docs/BILL_NOTIFICATIONS.md)
+    # Empty = push silently does nothing (subscribe endpoint 503): a server without these set just has no push feature.
+    vapid_public_key: str = ""
+    vapid_private_key_pem: SecretStr = SecretStr("")
+    vapid_subject: str = "mailto:ops@thechilli.ai"
     # AI_STT_PROVIDER: gemini | whisper | auto (auto = whisper when OPENAI_API_KEY is set, else gemini). Speech to text of audio orders.
     ai_stt_provider: str = "auto"
     # AI_TEXT_PROVIDER: gemini | xai | auto (auto = gemini). The language-model fallback of voice parsing and recipe suggestions.
@@ -419,7 +450,7 @@ def validate_settings(s: Settings) -> None:
         raise RuntimeError("TABLE_QR_SECRET must be at least 32 characters (or empty to derive the key from JWT_SECRET)")
     if s.table_qr_base_url.strip() and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?/?", s.table_qr_base_url.strip()):
         raise RuntimeError("TABLE_QR_BASE_URL must be an origin such as https://order.example.com (no path)")
-    for name, value, allowed in (("AI_OCR_PROVIDER", s.ai_ocr_provider, ("gemini", "xai")),
+    for name, value, allowed in (("AI_OCR_PROVIDER", s.ai_ocr_provider, ("gemini", "xai", "tesseract")),
                                  ("AI_STT_PROVIDER", s.ai_stt_provider, ("gemini", "whisper")),
                                  ("AI_TEXT_PROVIDER", s.ai_text_provider, ("gemini", "xai"))):
         if (value or "auto").strip().lower() not in (*allowed, "auto"):

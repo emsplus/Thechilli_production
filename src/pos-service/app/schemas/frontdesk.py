@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import OrderLineIn, WhatsAppOutboxOut
+from app.schemas.face import FaceProofIn
 
 
 class _ORM(BaseModel):
@@ -118,14 +119,16 @@ class GeoIn(BaseModel):
     accuracy_m: float | None = Field(default=None, ge=0, le=100000)
 
 
-class ClockIn(BaseModel):
+class ClockIn(FaceProofIn):
     client_uuid: uuid.UUID | None = None  # idempotency key of the clock-in (offline replay = 200 with the same record)
     at: datetime | None = None  # when it happened (offline devices); default now; at most 24 h old, never in the future
     device: str | None = Field(default=None, max_length=100)  # device label; default the User-Agent
     geo: GeoIn | None = None  # stored only when ATTENDANCE_GEO is on
+    # face_challenge_id / face_frames (FaceProofIn): optional face check-in proof (docs/FACE_ATTENDANCE.md, off unless
+    # FACE_ENABLED). Omitted entirely: clocks in exactly as before, button only, no face check.
 
 
-class ClockOutIn(BaseModel):
+class ClockOutIn(FaceProofIn):
     client_uuid: uuid.UUID | None = None  # the CLOCK-IN's client_uuid: closes exactly that record (replay = 200)
     at: datetime | None = None
     device: str | None = Field(default=None, max_length=100)

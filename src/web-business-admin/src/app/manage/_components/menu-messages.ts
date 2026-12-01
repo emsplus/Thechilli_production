@@ -148,6 +148,8 @@ export const ITEM_MSG = {
   foodVeg: { en: "Veg", hi: "वेज", hinglish: "Veg" },
   foodNonVeg: { en: "Non-veg", hi: "नॉन-वेज", hinglish: "Non-veg" },
   foodEgg: { en: "Egg", hi: "एग (अंडा)", hinglish: "Egg (anda)" },
+  favorite: { en: "Favourite / fast-seller", hi: "पसंदीदा / तेज़-बिकने वाला", hinglish: "Favourite / fast-seller" },
+  favoriteHint: { en: "Favourites sort to the top of the POS menu and get the lowest quick-select number.", hi: "पसंदीदा आइटम POS मेनू में सबसे ऊपर आते हैं और सबसे छोटा क्विक-सिलेक्ट नंबर पाते हैं।", hinglish: "Favourite items POS menu mein sabse upar aate hain aur sabse chhota quick-select number paate hain." },
   description: { en: "Description (optional)", hi: "विवरण (वैकल्पिक)", hinglish: "Description (optional)" },
   descriptionPh: { en: "e.g. Cottage cheese in a creamy tomato gravy", hi: "जैसे मलाईदार टमाटर ग्रेवी में पनीर", hinglish: "jaise creamy tomato gravy mein paneer" },
   descriptionHint: { en: "One line on dish cards and the online menu. {n} of {max} characters.", hi: "डिश कार्ड और ऑनलाइन मेनू पर एक पंक्ति। {max} में से {n} अक्षर।", hinglish: "Dish cards aur online menu par ek line. {max} mein se {n} characters." },

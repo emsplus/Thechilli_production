@@ -36,6 +36,34 @@
   <p id="tax" class="note" hidden></p>
   <div id="cta" class="cta" hidden><p>Enjoying your meal? Tell us how we did.</p><a id="cta-link" class="btn" href="#">Rate your visit</a></div>
 </main>
+<div id="cartbar" class="cartbar" hidden>
+  <button id="cartbtn" type="button" class="btn block"></button>
+</div>
+<div id="checkout" class="checkout" hidden role="region" aria-label="Your order">
+  <div class="checkout-in">
+    <div class="checkout-head">
+      <h2>Your order</h2>
+      <button id="closecheckout" type="button" class="iconbtn" aria-label="Back to the menu">&times;</button>
+    </div>
+    <ul id="cartlines" class="cartlines"></ul>
+    <p id="carttotal" class="carttotal" hidden></p>
+    <label class="field">Your name (optional)
+      <input id="gname" type="text" class="text" maxlength="80" autocomplete="name" placeholder="So staff know who ordered">
+    </label>
+    <label class="field">Phone (optional)
+      <input id="gphone" type="tel" class="text" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="10-digit mobile number">
+    </label>
+    <div id="checkouterr" class="err" hidden role="alert"></div>
+    <button id="placeorder" type="button" class="btn block">Send to the kitchen</button>
+    <p class="hint">Payment is at the counter, after your meal.</p>
+  </div>
+</div>
+<div id="orderdone" class="thanks" hidden role="status">
+  <div class="big">&#10003;</div>
+  <h2>Sent to the kitchen</h2>
+  <p>Your order has reached the kitchen. Pay at the counter whenever you're ready.</p>
+  <button id="orderagain" type="button" class="btn secondary block">Order more</button>
+</div>
 <footer>Menu by <strong>Chilli Agent</strong></footer>
 </body>
 </html>

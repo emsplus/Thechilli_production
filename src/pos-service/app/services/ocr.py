@@ -330,11 +330,13 @@ class XaiExtractor:
 
 
 class ScanExtractor:
-    """The provider-agnostic reader (AI_OCR_PROVIDER = gemini | xai | auto). When the chosen provider fails with a provider
-    error or a timeout and the other one has a key, the other is tried once; only the exception type is logged."""
+    """The provider-agnostic reader (AI_OCR_PROVIDER = gemini | xai | tesseract | auto). When the chosen provider fails
+    with a provider error or a timeout and the other one has a key, the other is tried once; only the exception type is
+    logged. 'tesseract' never has a fallback (app.services.ai_providers.other_ocr)."""
 
     def __init__(self) -> None:
-        self.readers = {"gemini": GeminiExtractor(), "xai": XaiExtractor()}
+        from app.services.ocr_tesseract import TesseractExtractor  # local: it imports from this module, so avoids a cycle
+        self.readers = {"gemini": GeminiExtractor(), "xai": XaiExtractor(), "tesseract": TesseractExtractor()}
 
     def extract(self, data: bytes, content_type: str) -> Extracted:
         first = ai_providers.ocr_provider()

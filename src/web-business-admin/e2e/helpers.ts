@@ -14,12 +14,13 @@ export const rememberPair = (access: string, refresh: string) => { refreshOf.set
  * /bff/auth) plus the readable `pos_session` marker. The page fetches its in-memory access token from the BFF on load.
  * Replaces the old localStorage injection; calling it again (another account) switches the session like a new sign-in.
  */
-export async function signIn(target: Page | BrowserContext, access: string, refresh?: string) {
+export async function signIn(target: Page | BrowserContext, access: string, refresh?: string, opts: { domain?: string; secure?: boolean } = {}) {
   const ctx = "context" in target ? target.context() : target;
   const c = jwtClaims(access);
   const rt = refresh || refreshOf.get(access);
   const expires = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
-  const base = { domain: "localhost", secure: false, sameSite: "Strict" as const, expires };
+  // domain/secure default to the local dev server; a spec against a real deployed host (e2e/uat) passes its own.
+  const base = { domain: opts.domain ?? "localhost", secure: opts.secure ?? false, sameSite: "Strict" as const, expires };
   await ctx.addCookies([
     ...(rt ? [{ ...base, name: RT_COOKIE, value: rt, path: BFF_PATH, httpOnly: true }] : []),
     { ...base, name: AT_COOKIE, value: access, path: BFF_PATH, httpOnly: true, expires: c?.exp ?? expires },

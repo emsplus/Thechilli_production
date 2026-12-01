@@ -1,6 +1,7 @@
 """Which AI provider does what, and the one HTTP helper for the OpenAI-compatible ones (xAI Grok, OpenAI Whisper).
 
-- OCR (invoice / bill scan):   AI_OCR_PROVIDER  gemini | xai | auto   (auto = xai when its key is set, else gemini)
+- OCR (invoice / bill scan):   AI_OCR_PROVIDER  gemini | xai | tesseract | auto   (auto = xai when its key is set, else
+  gemini when configured, else tesseract: free, local, no key needed, but a plain rule-based reader -- see ocr_tesseract.py)
 - Speech to text (audio):      AI_STT_PROVIDER  gemini | whisper | auto (auto = whisper when its key is set, else gemini)
 - Text LLM (voice fallback, recipes): AI_TEXT_PROVIDER gemini | xai | auto (auto = gemini)
 
@@ -67,9 +68,16 @@ def _choice(value: str, allowed: tuple[str, ...]) -> str:
 
 
 def ocr_provider() -> str:
-    """'xai' or 'gemini'. An explicit choice is kept even when its key is missing (the scan then says 'not set up')."""
-    c = _choice(settings.ai_ocr_provider, ("gemini", "xai"))
-    return ("xai" if xai_key() else "gemini") if c == "auto" else c
+    """'xai', 'gemini' or 'tesseract'. An explicit choice of xai/gemini is kept even when its key is missing (the scan then
+    says 'not set up'); 'tesseract' needs no key so auto falls back to it rather than to an unconfigured Gemini."""
+    c = _choice(settings.ai_ocr_provider, ("gemini", "xai", "tesseract"))
+    if c != "auto":
+        return c
+    if xai_key():
+        return "xai"
+    if gemini_key() and settings.gemini_model.strip():
+        return "gemini"
+    return "tesseract"
 
 
 def stt_provider() -> str:
@@ -85,35 +93,61 @@ def text_provider() -> str:
 
 
 def other_ocr(provider: str) -> str | None:
-    """The provider to fall back to once: the other one, when it has a key."""
+    """The provider to fall back to once, when `provider` errors out: the other CLOUD reader, when it has a key. 'tesseract'
+    has no fallback (an explicit, cost-free choice is never silently swapped for a paid one on failure) and is never
+    returned for 'gemini'/'xai' either, so a restaurant that never set an AI key does not start paying on a scan failure."""
+    if provider == "tesseract":
+        return None
     other = "gemini" if provider == "xai" else "xai"
     return other if (gemini_key() if other == "gemini" else xai_key()) else None
+
+
+def _scan_label(scan: str) -> str:
+    return "Tesseract (free, local)" if scan == "tesseract" else "Grok" if scan == "xai" else "Gemini"
 
 
 def status() -> dict[str, Any]:
     """Booleans and provider names only: what the owner / Super Admin sees ('Scan: Grok, Voice: Whisper'). Never a key."""
     scan, voice = ocr_provider(), stt_provider()
-    scan_ok = bool(xai_key() if scan == "xai" else gemini_key() and settings.gemini_model.strip())
+    scan_ok = (tesseract_available() is None) if scan == "tesseract" else bool(xai_key() if scan == "xai" else gemini_key() and settings.gemini_model.strip())
     voice_ok = bool(openai_key() if voice == "whisper" else gemini_key() and settings.gemini_model.strip())
     return {
-        "scan": {"provider": scan, "label": "Grok" if scan == "xai" else "Gemini", "configured": scan_ok},
+        "scan": {"provider": scan, "label": _scan_label(scan), "configured": scan_ok},
         "voice": {"provider": voice, "label": "Whisper" if voice == "whisper" else "Gemini", "configured": voice_ok},
         "text": {"provider": text_provider(), "label": "Grok" if text_provider() == "xai" else "Gemini",
                  "configured": bool(xai_key() if text_provider() == "xai" else gemini_key() and settings.gemini_model.strip())},
         "keys": {"gemini": bool(gemini_key()), "xai": bool(xai_key()), "openai": bool(openai_key())},
-        "summary": f"Scan: {'Grok' if scan == 'xai' else 'Gemini'}, Voice: {'Whisper' if voice == 'whisper' else 'Gemini'}",
+        "summary": f"Scan: {_scan_label(scan)}, Voice: {'Whisper' if voice == 'whisper' else 'Gemini'}",
     }
+
+
+def tesseract_available() -> str | None:
+    """None when the `tesseract` binary and its configured language pack(s) can be used; otherwise why not (startup warning
+    / Setup status only -- a scan with it still tries and fails with a clear error, this never blocks the app from starting)."""
+    try:
+        import pytesseract
+        langs = set(pytesseract.get_languages(config=""))
+    except Exception as e:  # noqa: BLE001  pytesseract missing, the tesseract binary missing, PATH, permissions...
+        return f"the `tesseract` program could not be run ({type(e).__name__}); install it on this server (apt: tesseract-ocr)"
+    missing = [c for c in settings.ocr_tesseract_lang.split("+") if c.strip() and c.strip() not in langs]
+    if missing:
+        return f"OCR_TESSERACT_LANG asks for {'/'.join(missing)}, not installed (installed: {', '.join(sorted(langs)) or 'none'})"
+    return None
 
 
 def startup_warnings() -> list[str]:
     out: list[str] = []
-    for name, value, allowed in (("AI_OCR_PROVIDER", settings.ai_ocr_provider, ("gemini", "xai", "auto")),
+    for name, value, allowed in (("AI_OCR_PROVIDER", settings.ai_ocr_provider, ("gemini", "xai", "tesseract", "auto")),
                                  ("AI_STT_PROVIDER", settings.ai_stt_provider, ("gemini", "whisper", "auto")),
                                  ("AI_TEXT_PROVIDER", settings.ai_text_provider, ("gemini", "xai", "auto"))):
         if (value or "auto").strip().lower() not in allowed:
             out.append(f"{name}={value!r} is not one of {'|'.join(allowed)}: treated as auto")
     if ocr_provider() == "xai" and not xai_key():
         out.append("AI_OCR_PROVIDER=xai but XAI_API_KEY (or GROK_API_KEY) is empty: invoice scans fail as 'not set up'")
+    if ocr_provider() == "tesseract":
+        why = tesseract_available()
+        if why:
+            out.append(f"AI_OCR_PROVIDER=tesseract but {why}: invoice scans will fail")
     if stt_provider() == "whisper" and not openai_key():
         out.append("AI_STT_PROVIDER=whisper but OPENAI_API_KEY is empty: audio orders fail as 'not set up'")
     if text_provider() == "xai" and not xai_key():

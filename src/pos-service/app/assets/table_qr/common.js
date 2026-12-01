@@ -19,7 +19,9 @@ window.TQ = (function () {
     return e;
   }
   function getJSON(url, opts) {
-    return fetch(url, Object.assign({ credentials: "omit", headers: { Accept: "application/json" } }, opts || {})).then(function (r) {
+    opts = opts || {};
+    var headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
+    return fetch(url, Object.assign({ credentials: "omit" }, opts, { headers: headers })).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (body) { return { status: r.status, body: body }; });
     });
   }

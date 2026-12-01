@@ -25,6 +25,9 @@ with psycopg.connect(os.environ["E2E_PG_ADMIN_URL"], autocommit=True) as c:
 fi
 export DATABASE_URL="${E2E_DATABASE_URL:-postgresql+psycopg://pos:pos@localhost:5460/$DB_NAME}"
 export CORS_ORIGINS="[\"http://localhost:$WEB_PORT\"]"
+# No spec reads a verification code from a real mailbox: register-restaurant must return the session directly (201), not
+# ask for a 6-digit code (202) -- signup_email_verification now defaults to true even in development.
+export SIGNUP_EMAIL_VERIFICATION=false
 export STORAGE_DIR="/tmp/pos-e2e-storage-$API_PORT"
 # Tests must never call the real Gemini API (or depend on a developer's key in apps/api/.env).
 export GEMINI_API_KEY=""

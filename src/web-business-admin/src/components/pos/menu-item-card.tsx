@@ -43,6 +43,8 @@ export interface MenuItemCardProps {
   soldOut?: boolean;
   soldOutLabel?: string;
   disabled?: boolean;
+  /** POS quick-select number (docs/MENU_QUICK_CODES.md): typing it on a keyboard adds this dish instantly. Absent = no badge. */
+  code?: string;
   /** "card" (photo on top, footer actions) or "compact" (phones: shorter photo, tap to add, no footer). */
   variant?: "card" | "compact";
   className?: string;
@@ -55,7 +57,7 @@ export interface MenuItemCardProps {
  */
 export function MenuItemCard({
   name, price, currency = "", category, imageUrl, unit, meta, foodType, description, qty = 0, onAdd, onIncrement, onDecrement,
-  soldOut, soldOutLabel: soldOutProp, disabled, variant = "card", className,
+  soldOut, soldOutLabel: soldOutProp, disabled, variant = "card", className, code,
 }: MenuItemCardProps) {
   const t = useMsg(MENU_CARD_MSG);
   const soldOutLabel = soldOutProp ?? t("soldOut");
@@ -79,6 +81,9 @@ export function MenuItemCard({
         className,
       )}
     >
+      {code && !compact && (
+        <span aria-hidden data-label={code} className="tnum absolute -left-1.5 -top-1.5 z-10 grid h-6 min-w-6 place-items-center rounded-full border border-border bg-fg px-1 text-[0.7rem] font-black text-bg shadow-xs before:content-[attr(data-label)]" />
+      )}
       {/* The original Karahi card: photo with the category chip, name, price, then a full-width "+ Add" (a stepper once in the order). */}
       <motion.button
         type="button"

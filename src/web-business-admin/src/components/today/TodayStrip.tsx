@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Banknote, Boxes, ChevronDown, ClipboardList, Flame, ReceiptText, ShoppingBag, Wallet } from "lucide-react";
 import { Button, Skeleton } from "@chilli/ui";
 import { api, auth } from "@/lib/api";
+import { ColumnChart, type ColumnDatum } from "@/components/charts";
 import { formatCurrency, formatMoney, formatCompactMoney } from "@/lib/money";
 import { ordersCreated, todayRange } from "@/lib/today";
 import { formatWait, waitCounts } from "@/lib/ticketAge";
@@ -24,6 +25,33 @@ type Part<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "off"
 /** The parts of /reports/daily-sales and /reports/order-summary the tiles read (one day: from = to = today). */
 interface DaySales { totals: { bills: number; gross_total: string | number } }
 interface DayOrders { orders_created_by_status: Record<string, number>; billed_orders: number }
+
+/** Current hour (0-23) in the restaurant's own timezone, not the browser's -- "today so far" must stop at the
+ *  restaurant's own now, not run past it or stop short of it. */
+function localHour(timeZone: string | undefined): number {
+  const tz = timeZone || "Asia/Kolkata";
+  try { return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hour12: false }).format(new Date())) % 24; }
+  catch { return new Date().getHours(); }
+}
+
+/** One column per hour of today so far (0 for an hour with no sales yet), from the sparse {period: "YYYY-MM-DD
+ *  HH24:00", ...} rows /reports/sales-summary?group_by=hour returns -- the period string is already the
+ *  restaurant's own local time, so no timezone conversion is needed to read the hour back out of it. */
+function hourlyColumns(periods: { period: string; bills: number; gross_total: string }[], currentHour: number, cur: string): ColumnDatum[] {
+  const byHour = new Map(periods.map((p) => [p.period.slice(11, 13), p]));
+  const cols: ColumnDatum[] = [];
+  for (let h = 0; h <= currentHour; h++) {
+    const hh = String(h).padStart(2, "0");
+    const row = byHour.get(hh);
+    const value = row ? Number(row.gross_total) : 0;
+    const label = h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`;
+    const title = h === 0 ? "12 - 1 am" : h < 11 ? `${h} - ${h + 1} am` : h === 11 ? "11 am - 12 pm" : h === 12 ? "12 - 1 pm" : h === 23 ? "11 pm - 12 am" : `${h - 12} - ${h - 11} pm`;
+    cols.push({ key: hh, label, value, title,
+      rows: [{ label: "Sales", value: formatCurrency(String(value), cur) }, { label: "Bills", value: row?.bills ?? 0 }],
+      valueText: formatCurrency(String(value), cur) });
+  }
+  return cols;
+}
 
 /** A compact KPI tile. Attention is proportional: neutral frame, a thin leading accent and a coloured hint for warning / danger. */
 function Tile({ href, icon, label, value, hint, tone = "neutral" }: { href: string; icon: ReactNode; label: string; value: ReactNode; hint?: ReactNode; tone?: "neutral" | "warning" | "danger" }) {
@@ -57,6 +85,7 @@ export function TodayStrip({ summary }: { summary: ManageSummary | null }) {
   const [late, setLate] = useState<Part<{ warn: number; late: number }>>({ state: "loading" });
   const [sales, setSales] = useState<Part<DaySales>>({ state: "loading" });
   const [orders, setOrders] = useState<Part<DayOrders>>({ state: "loading" });
+  const [hourly, setHourly] = useState<Part<{ period: string; bills: number; gross_total: string }[]>>({ state: "loading" });
   const [dayLabel, setDayLabel] = useState("");
   const tx = useTaxPhrases();
   const target = useKitchenTarget();
@@ -71,6 +100,7 @@ export function TodayStrip({ summary }: { summary: ManageSummary | null }) {
       can("kot.view") ? api.kots() : Promise.reject("off"),
       api.report<DaySales>("daily-sales", from, to),
       api.report<DayOrders>("order-summary", from, to),
+      api.hourlySales(from, to),
     ]);
     const part = <T,>(i: number): Part<T> => { const o = r[i]; return o.status === "fulfilled" ? { state: "ok", value: o.value as T } : { state: "off" }; };
     setX(part<ZReportData>(0));
@@ -78,6 +108,8 @@ export function TodayStrip({ summary }: { summary: ManageSummary | null }) {
     setLate(k.status === "fulfilled" ? { state: "ok", value: waitCounts(k.value as never, Date.now(), target, kotOnly ? "kot_only" : "track") } : { state: "off" });
     setSales(part<DaySales>(2));
     setOrders(part<DayOrders>(3));
+    const hr = r[4];
+    setHourly(hr.status === "fulfilled" ? { state: "ok", value: hr.value.periods } : { state: "off" });
   }, [can, target, kotOnly]);
 
   useEffect(() => {
@@ -121,6 +153,13 @@ export function TodayStrip({ summary }: { summary: ManageSummary | null }) {
               tone={late.value.late ? "danger" : late.value.warn ? "warning" : "neutral"} /></li>}
             {summary ? <li><Tile href="/manage?tab=inventory" icon={<Boxes />} label="Low stock" value={summary.low_stock} hint={summary.low_stock ? "Running low" : "Stock is fine"} tone={summary.low_stock ? "warning" : "neutral"} /></li> : sk}
           </ul>
+          {hourly.state === "loading" ? <Skeleton height={240} className="rounded-xl" /> : hourly.state === "ok" && (
+            <div className="rounded-xl border border-border bg-surface p-3">
+              <h3 className="mb-2 text-sm font-semibold text-fg">Sales by hour, today so far</h3>
+              <ColumnChart data={hourlyColumns(hourly.value, localHour(getTaxConfig()?.timezone), cur)}
+                ariaLabel="Sales by hour of day, today so far" seriesName={`Sales (${cur})`} />
+            </div>
+          )}
           {cash.state === "ok" && (
             <div data-testid="today-cash" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-surface px-3 py-2">
               <Banknote aria-hidden className="size-5 shrink-0 text-fg-subtle" />

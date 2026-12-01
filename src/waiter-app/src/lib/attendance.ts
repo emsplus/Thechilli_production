@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, auth } from "./api";
-import { CLOSED, clockFailed, clockPending, clockTap, type ClockState } from "./attendanceCore";
-export type { ClockState };
+import { CLOSED, clockFailed, clockPending, clockTap, type ClockState, type FaceProof } from "./attendanceCore";
+export type { ClockState, FaceProof };
 import { submit, useQueue } from "./sync";
 import { uuid } from "./uuid";
 
@@ -43,8 +43,8 @@ export function useClock() {
     }).catch((e) => { if (e instanceof ApiError && e.status === 403) setSupported(false); });
     return () => { live = false; };
   }, [pending]);
-  const tap = useCallback(async () => {
-    const { state: next, item } = clockTap(readClock(), new Date(), uuid(), auth.userId);
+  const tap = useCallback(async (face?: FaceProof) => {
+    const { state: next, item } = clockTap(readClock(), new Date(), uuid(), auth.userId, face);
     writeClock(next); setState(next);
     await submit([item]);
   }, []);

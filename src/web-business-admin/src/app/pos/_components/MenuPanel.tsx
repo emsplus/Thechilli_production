@@ -47,8 +47,10 @@ const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
  * One dish card. Grid: auto-fill columns of at least 9.5rem (11rem once the menu column is 1000px+), so a counter shows
  * 3-4 dishes per row at 1176 px and 6 at 1920 px; the photo keeps 4:3 but never grows past 130px (UI_REVIEW BA-1).
  * Memoised: only re-renders when its own quantity / lock state changes, never for another dish's line. */
-const MenuTile = memo(function MenuTile({ item, category, qty, disabled, soldOut, currency, hasGroups, onPick, onInc, onDec, onMore }: {
+const MenuTile = memo(function MenuTile({ item, category, qty, disabled, soldOut, currency, hasGroups, code, onPick, onInc, onDec, onMore }: {
   item: MenuItem; category: string | undefined; qty: number; disabled: boolean; soldOut: boolean; currency: string; hasGroups: boolean;
+  /** POS quick-select number (docs/MENU_QUICK_CODES.md). */
+  code?: string;
   onPick: (item: MenuItem, from: Element) => void;
   onInc: (item: MenuItem, from: Element) => void;
   onDec: (item: MenuItem) => void;
@@ -70,7 +72,7 @@ const MenuTile = memo(function MenuTile({ item, category, qty, disabled, soldOut
       onContextMenu={(e) => { e.preventDefault(); cancel(); onMore(item); }}>
       <MenuItemCard
         name={item.name} price={def ? sumMoney([item.price, def.price_delta]) : item.price} currency={currency} category={category} imageUrl={mediaUrl(item.thumb_url ?? item.image_url)}
-        meta={hasVariants ? item.variants.map((v) => v.name).join(" · ") : undefined} foodType={vegOf(item)} description={item.description} qty={qty} disabled={disabled} soldOut={soldOut}
+        meta={hasVariants ? item.variants.map((v) => v.name).join(" · ") : undefined} foodType={vegOf(item)} description={item.description} qty={qty} disabled={disabled} soldOut={soldOut} code={code}
         onAdd={(e: MouseEvent<HTMLButtonElement>) => onPick(item, e.currentTarget)}
         onIncrement={choices ? undefined : (e) => onInc(item, e.currentTarget)}
         onDecrement={choices ? undefined : () => onDec(item)}
@@ -129,6 +131,18 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // POS quick-select numbers (docs/MENU_QUICK_CODES.md): a dish's fixed-width code is its position in `items` -- the
+  // server's own order (favourites first, then alphabetical: GET /menu/items), NOT `pool`/`shown`, so a code always
+  // names the same dish no matter which category tab, search or veg filter is on screen right now.
+  const codeWidth = Math.max(2, String(items.length).length);
+  const { codeOf, itemOfCode } = useMemo(() => {
+    const codeOf = new Map<string, string>();
+    const itemOfCode = new Map<string, MenuItem>();
+    items.forEach((it, i) => { const c = String(i + 1).padStart(codeWidth, "0"); codeOf.set(it.id, c); itemOfCode.set(c, it); });
+    return { codeOf, itemOfCode };
+  }, [items, codeWidth]);
+  const [buf, setBuf] = useState("");
+
   const catName = useMemo(() => new Map(cats.map((c) => [c.id, c.name])), [cats]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -161,8 +175,49 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
     if (menuRef.current) menuRef.current(item, choose); else if (item.variants.length || groupsFor(item, groups).length) choose();
   }, [groups]);
 
+  // Digit keys accumulate into a fixed-width buffer (docs/MENU_QUICK_CODES.md): typing "07" (on a 2-digit menu) adds
+  // that dish the instant the last digit lands -- no Enter, no wait. A stray partial entry (one digit, then nothing)
+  // clears itself after a pause rather than lingering to corrupt the next person's first keypress.
+  //
+  // This must never fire while a digit is meant for something else: typing in ANY text/number field (search, a
+  // quantity, a discount %, a customer's phone), or while ANY other dialog/sheet is open anywhere on the page (bill
+  // amend, void, cancel, the modifier picker) -- even one that has not yet put focus on its own input. The dialog
+  // check mirrors VoiceOrder.tsx's own `anotherDialogOpen` for the same reason: a global window keydown listener has
+  // no idea what some other component just opened.
+  const bufTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lockedRef = useRef(locked);
+  useEffect(() => { lockedRef.current = locked; }, [locked]);
+  const chooserOpenRef = useRef(false);
+  useEffect(() => { chooserOpenRef.current = chooser !== null; });
+  useEffect(() => {
+    const typingTags = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+    const anotherDialogOpen = () => !!document.querySelector('[role="dialog"],[role="alertdialog"]');
+    const onDigit = (e: KeyboardEvent) => {
+      if (!/^[0-9]$/.test(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (typingTags.has(t.tagName) || t.isContentEditable)) return;
+      if (lockedRef.current || chooserOpenRef.current || anotherDialogOpen()) return;
+      e.preventDefault();
+      setBuf((b) => {
+        const next = (b + e.key).slice(-codeWidth);
+        if (bufTimer.current) clearTimeout(bufTimer.current);
+        if (next.length < codeWidth) { bufTimer.current = setTimeout(() => setBuf(""), 1200); return next; }
+        const item = itemOfCode.get(next);
+        if (item) onPick(item, document.body);
+        return "";
+      });
+    };
+    window.addEventListener("keydown", onDigit);
+    return () => { window.removeEventListener("keydown", onDigit); if (bufTimer.current) clearTimeout(bufTimer.current); };
+  }, [codeWidth, itemOfCode, onPick]);
+
   return (
-    <section aria-label="Menu" className={cn("flex min-h-0 min-w-0 flex-col gap-3", className)}>
+    <section aria-label="Menu" className={cn("relative flex min-h-0 min-w-0 flex-col gap-3", className)}>
+      {buf && (
+        <span role="status" aria-live="polite" className="tnum pointer-events-none absolute bottom-3 right-3 z-20 rounded-xl border border-border bg-fg px-3 py-1.5 text-lg font-black tracking-widest text-bg shadow-pop">
+          {buf.padEnd(codeWidth, "_")}
+        </span>
+      )}
       {banner}
       {error && <Notice tone="danger" title="Menu unavailable" action={<UiButton size="sm" onClick={onRetry}>Retry</UiButton>}>{error}</Notice>}
       {loading ? <MenuSkeleton />
@@ -219,7 +274,7 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
                 <ul data-testid="menu-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 pt-1 @min-[1000px]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
                   {shown.map((i) => (
                     <li key={i.id} className="contents">
-                      <MenuTile item={i} category={catName.get(i.category_id)} qty={qtyByItem.get(i.id) ?? 0} disabled={locked} soldOut={!!isSoldOut?.(i)} currency={currency} hasGroups={groupsFor(i, groups).length > 0}
+                      <MenuTile item={i} category={catName.get(i.category_id)} qty={qtyByItem.get(i.id) ?? 0} disabled={locked} soldOut={!!isSoldOut?.(i)} currency={currency} hasGroups={groupsFor(i, groups).length > 0} code={codeOf.get(i.id)}
                         onPick={onPick} onInc={onInc} onDec={onDecrement} onMore={onMore} />
                     </li>
                   ))}

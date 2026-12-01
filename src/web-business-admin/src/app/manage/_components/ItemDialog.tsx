@@ -30,6 +30,7 @@ const makeSchema = (t: (k: string) => string) => z.object({
   name: z.string().trim().min(1, t("enterName")).max(200, t("nameMax")),
   price: z.string().regex(MONEY, t("priceFormat")).regex(PRICE, t("priceTooBig")),
   food: z.enum(["none", "veg", "nonveg", "egg"]),
+  favorite: z.boolean(),
   description: z.string().refine((v) => cleanDescription(v).length <= DESCRIPTION_MAX, t("descriptionMax").replace("{max}", String(DESCRIPTION_MAX))),
   variants: z.array(z.object({
     variant_id: z.string().optional(), // existing variant (kept/edited); absent = new. Not "id": useFieldArray owns that key.
@@ -65,7 +66,7 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
   const [recipeBase, setRecipeBase] = useState("[]"); // the recipe as loaded: saved again only when it changed
   const [ext, setExt] = useItemExtras(open, item);
   const [gst, setGst] = useState(""); // "" = restaurant default (not sent) // modifier groups + combo parts (hidden on servers without them)
-  const f = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { category_id: "", name: "", price: "", food: "none", description: "", variants: [] } });
+  const f = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { category_id: "", name: "", price: "", food: "none", favorite: false, description: "", variants: [] } });
   const { fields, append, remove } = useFieldArray({ control: f.control, name: "variants" });
   const { errors, isSubmitting } = f.formState;
   const watchedName = useWatch({ control: f.control, name: "name" });
@@ -79,8 +80,8 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
   useEffect(() => {
     if (!open) return;
     f.reset(item
-      ? { category_id: item.category_id, name: item.name, price: item.price, food: vegOf(item) ?? "none", description: item.description ?? "", variants: item.variants.map((v) => ({ variant_id: v.id, name: v.name, price_delta: v.price_delta })) }
-      : { category_id: defaultCategory, name: "", price: "", food: "none", description: "", variants: [] });
+      ? { category_id: item.category_id, name: item.name, price: item.price, food: vegOf(item) ?? "none", favorite: item.is_favorite ?? false, description: item.description ?? "", variants: item.variants.map((v) => ({ variant_id: v.id, name: v.name, price_delta: v.price_delta })) }
+      : { category_id: defaultCategory, name: "", price: "", food: "none", favorite: false, description: "", variants: [] });
     void Promise.resolve().then(() => { setPhoto(EMPTY_PHOTO); setGst(item?.gst_rate_code ?? ""); });
   }, [open, item, defaultCategory, f]);
 
@@ -105,7 +106,7 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
     // A price of 0 is allowed (a free dish) but never by accident (QA D14): ask once.
     if (Number(d.price) === 0 && !(await confirm({ title: t("priceZeroTitle"), description: t("priceZeroDesc", { price: formatCurrency("0", cfg?.currency) }), confirmLabel: t("priceZeroConfirm"), cancelLabel: t("priceZeroBack") }))) { f.setFocus("price"); return; }
     const body = { category_id: d.category_id, name: d.name.trim(), price: d.price, variants: d.variants.map((v) => ({ ...(v.variant_id ? { id: v.variant_id } : {}), name: v.name.trim(), price_delta: v.price_delta })), ...(gst ? { gst_rate_code: gst } : {}),
-      food_type: foodTypeOf(d.food === "none" ? null : (d.food as FoodKind)), description: cleanDescription(d.description) || null };
+      food_type: foodTypeOf(d.food === "none" ? null : (d.food as FoodKind)), description: cleanDescription(d.description) || null, is_favorite: d.favorite };
     let saved: MenuItem;
     try {
       saved = item ? await api.updateItem(item.id, body) : await api.createItem({ ...body, variants: body.variants.map(({ name, price_delta }) => ({ name, price_delta })) });
@@ -158,6 +159,11 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
           </div>
           <p id={foodHintId} className="text-xs text-fg-muted">{t("foodHint")}</p>
         </fieldset>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-fg has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-[var(--c-primary)]" {...f.register("favorite")} />
+          <span>{t("favorite")}</span>
+        </label>
+        <p className="-mt-2 text-xs text-fg-muted">{t("favoriteHint")}</p>
         <Textarea label={t("description")} rows={2} placeholder={t("descriptionPh")} autoComplete="off" error={errors.description?.message}
           hint={t("descriptionHint", { n: cleanDescription(watchedDesc).length, max: DESCRIPTION_MAX })} {...f.register("description")} />
         <Select label={t("category")} error={errors.category_id?.message} {...f.register("category_id")}>

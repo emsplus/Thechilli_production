@@ -11,11 +11,13 @@ import type { Me } from "@/lib/types";
 import Link from "next/link";
 import { useT, type Key } from "@/lib/i18n";
 import { NOT_AVAILABLE_CODE } from "@/lib/capabilities";
-import { useClock } from "@/lib/attendance";
+import { useClock, type FaceProof } from "@/lib/attendance";
 import { isShiftRef } from "@/lib/orderEntries";
 import { opLabel } from "@/lib/opLabel";
 import { counterState } from "@/lib/counter/state";
 import { endPinSession } from "@/lib/counter/actions";
+import { useFaceStatus } from "@/lib/face";
+import { FaceCheckSheet } from "@/components/FaceCheckSheet";
 
 const SHIFT_KEY: Record<string, Key> = { queued: "shift.queued", sending: "shift.sending", recorded: "shift.recorded", local_only: "shift.localOnly", failed: "shift.failed" };
 export default function More() {
@@ -31,6 +33,16 @@ export default function More() {
   const clock = useClock();
   const online = useOnline();
   const since = clock.state.since ? new Date(clock.state.since).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase() : null;
+  const [faceRefresh, setFaceRefresh] = useState(0);
+  const { status: face } = useFaceStatus(faceRefresh);
+  const [faceSheet, setFaceSheet] = useState<"enroll" | "attendance" | null>(null);
+
+  function clockButtonTap() {
+    if (face.offered && face.enrolled) { setFaceSheet("attendance"); return; }
+    void clock.tap();
+  }
+  function onFaceVerified(proof: FaceProof) { void clock.tap(proof); }
+  function onFaceSkipped() { setFaceSheet(null); void clock.tap(); } // offline: the plain button the sheet's own banner promises
 
   const counter = counterState.active;
   async function signOut() {
@@ -65,8 +77,26 @@ export default function More() {
               {clock.failed ? ` · ${clock.failed.error ?? "Could not be saved"}` : clock.pending ? (online ? " · Saved on this phone, sending…" : " · Saved on this phone, sends when online") : ""}
             </div>
           </div>
-          <button className={`btn${clock.state.open ? "" : " primary"}`} onClick={() => void clock.tap()}>{clock.state.open ? "Clock out" : "Clock in"}</button>
+          <button className={`btn${clock.state.open ? "" : " primary"}`} onClick={clockButtonTap}>{clock.state.open ? "Clock out" : "Clock in"}</button>
         </div>
+      )}
+      {clock.supported && face.offered && !face.enrolled && (
+        <div className="card row">
+          <div className="grow">
+            <strong>Face check-in</strong>
+            <div className="small muted">Set it up once so clock in/out can verify it&apos;s really you.</div>
+          </div>
+          <button className="btn" onClick={() => setFaceSheet("enroll")}>Set up</button>
+        </div>
+      )}
+      {faceSheet && (
+        <FaceCheckSheet
+          mode={faceSheet}
+          onClose={() => setFaceSheet(null)}
+          onEnrolled={() => setFaceRefresh((n) => n + 1)}
+          onVerified={onFaceVerified}
+          onSkip={faceSheet === "attendance" ? onFaceSkipped : undefined}
+        />
       )}
       {adminAvailable(me?.role) && <button className="btn primary block" style={{ marginBottom: 10 }} onClick={() => openAdmin()}>Open admin (all features)</button>}
       {!counter && <Link className="btn block" style={{ marginBottom: 10 }} href="/more/security">Security (MPIN, fingerprint)</Link>}

@@ -99,3 +99,25 @@ textarea { min-height: 110px; resize: vertical; }
 .thanks .big { font-size: 48px; line-height: 1; color: var(--ok); }
 .thanks p { color: var(--muted); }
 [hidden] { display: none !important; }
+
+/* Self-ordering (docs/TABLE_QR_ORDERING.md): stepper on each orderable price point, a sticky cart bar, a full-page
+   checkout and a "sent to the kitchen" confirmation -- additive to the view-only menu above, same tokens. */
+.stepper { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.stepper button { width: var(--tap); height: var(--tap); border-radius: var(--r-sm); border: 1px solid var(--line-strong);
+  background: var(--card); color: var(--ink); font: inherit; font-weight: 700; font-size: 1.125rem; cursor: pointer; }
+.stepper button.add { width: auto; padding: 0 16px; border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.stepper output { min-width: 1.5em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.vline .vname { color: var(--muted); font-size: .9375rem; }
+.cartbar { position: sticky; bottom: 0; z-index: 6; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 60%, transparent); }
+.cartbar .btn { max-width: 48rem; margin: 0 auto; display: flex; justify-content: space-between; }
+.iconbtn { width: var(--tap); height: var(--tap); border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--card);
+  color: var(--ink); font: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.checkout { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto; }
+.checkout-in { max-width: 48rem; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+.checkout-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cartlines { list-style: none; margin: 0; padding: 0; }
+.cartline { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.cartline .cname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.cartline .cprice { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.carttotal { display: flex; justify-content: space-between; font-weight: 700; font-size: 1.0625rem; padding: 10px 0; border-top: 2px solid var(--line); }

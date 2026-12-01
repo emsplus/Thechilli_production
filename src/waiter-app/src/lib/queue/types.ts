@@ -33,9 +33,12 @@ export type OpPayload =
   /** `unsent`: the kitchen has no KOT yet, so the waiter-level POST /orders/{id}/cancel-unsent applies; otherwise POST /orders/{id}/cancel (cashier/manager). */
   | { type: "cancel_order"; order_client_uuid: string; server_order_id?: string | null; reason: string; unsent?: boolean }
   /** Staff attendance (POST /attendance/clock-in|out). `client_uuid` = the clock-in's key (also closes exactly that record);
-   *  `at` = the phone's time of the tap, so a clock-in queued offline keeps its real time (server accepts up to 24 h old). */
-  | { type: "clock_in"; client_uuid: string; at: string; device: string }
-  | { type: "clock_out"; client_uuid: string | null; at: string; device: string };
+   *  `at` = the phone's time of the tap, so a clock-in queued offline keeps its real time (server accepts up to 24 h old).
+   *  `face_challenge_id`/`face_frames`: present only when face check-in (docs/FACE_ATTENDANCE.md) captured and verified a photo for
+   *  this tap. The challenge is single-use and expires in ~2 minutes, so a tap carrying these must be sent right away, not queued for
+   *  later offline sync -- lib/attendance.ts only takes this path while online. */
+  | { type: "clock_in"; client_uuid: string; at: string; device: string; face_challenge_id?: string; face_frames?: { angle: string; photo_base64: string }[] }
+  | { type: "clock_out"; client_uuid: string | null; at: string; device: string; face_challenge_id?: string; face_frames?: { angle: string; photo_base64: string }[] };
 
 /** Op types the server's POST /sync/operations understands. Everything else goes through queue/rest.ts. */
 export const SYNC_OP_TYPES = ["create_order", "add_lines", "send_kot"] as const;

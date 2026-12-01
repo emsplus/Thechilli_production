@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import P, Principal, current_principal, require_feature, require_perm
 from app.core.db import get_db
 from app.models.core import Restaurant, User
-from app.services import audit, insights, mis, outlets, report_csv, report_pdf, reports as r, zreport as z
+from app.services import audit, insights, mis, outlets, report_csv, report_pdf
+from app.services import reports as r
+from app.services import zreport as z
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 reports_module = Depends(require_feature("reports"))  # Manage > Features: Reports (the X / Z report = end of day is not part of it)
@@ -103,7 +105,7 @@ def payments(rng: tuple[date, date] = Depends(date_range), c: r.Ctx = Depends(re
 
 
 @router.get("/sales-summary", dependencies=[reports_module])
-def sales_summary(rng: tuple[date, date] = Depends(date_range), group_by: Literal["day", "month"] = "day", c: r.Ctx = Depends(report_ctx), _: Principal = Depends(require_perm(P.REPORTS_VIEW))):
+def sales_summary(rng: tuple[date, date] = Depends(date_range), group_by: Literal["hour", "day", "month"] = "day", c: r.Ctx = Depends(report_ctx), _: Principal = Depends(require_perm(P.REPORTS_VIEW))):
     return r.to_json(mis.period_sales(c, *rng, group_by))
 
 
@@ -146,7 +148,7 @@ def report_pdf_download(kind: ReportKind, rng: tuple[date, date] = Depends(date_
     c.window(*rng)  # 422 for to < from or a range over 366 days, before any work
     restaurant = db.get(Restaurant, p.restaurant_id)
     pdf = report_pdf.render(kind, report_pdf.collect(c, kind, *rng), report_pdf.restaurant_info(restaurant), rng,
-                            datetime.now(timezone.utc))
+                            datetime.now(UTC))
     audit.record(db, p, "report.pdf", "report", None, {"kind": kind, "from": rng[0].isoformat(), "to": rng[1].isoformat()})
     db.commit()
     name = pdf_filename(restaurant.name, kind, *rng)

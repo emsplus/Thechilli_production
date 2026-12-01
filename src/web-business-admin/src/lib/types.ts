@@ -56,9 +56,11 @@ export interface MenuItem { id: string; category_id: string; name: string; price
   /** Modifier groups attached in order (pos-service phase4; absent on older servers = none). */ modifier_group_ids?: string[]; is_combo?: boolean;
   /** GST of the dish (gst_5, gst_18, none; null = the restaurant default). */ gst_rate_code?: string | null; hsn?: string | null;
   /** FSSAI mark (veg | non_veg | egg; null = not marked) and a one-line description (<= 280 chars). Absent on older servers. */
-  description?: string | null; is_veg?: boolean | null; food_type?: string | null }
-/** food_type / description on create / update / PATCH: omitted = unchanged, null = cleared. */
-export interface MenuMetaInput { food_type?: "veg" | "non_veg" | "egg" | null; description?: string | null }
+  description?: string | null; is_veg?: boolean | null; food_type?: string | null;
+  /** POS quick-code (docs/MENU_QUICK_CODES.md): favourites sort first in GET /menu/items, landing on the lowest code. Absent on older servers = false. */
+  is_favorite?: boolean }
+/** food_type / description / is_favorite on create / update / PATCH: omitted = unchanged, null clears food_type/description. */
+export interface MenuMetaInput { food_type?: "veg" | "non_veg" | "egg" | null; description?: string | null; is_favorite?: boolean }
 export interface DiningTable { id: string; label: string; seats: number; area: OrderType; is_active?: boolean }
 export interface OrderLine { id: string; item_id: string; item_name: string; unit_price: string; quantity: number; note: string | null; variant_id?: string | null }
 export interface Order { id: string; client_uuid: string; order_type: OrderType; table_id: string | null; customer_id?: string | null; status: string; lines: OrderLine[]; subtotal: string; cancel_reason?: string | null; cancelled_at?: string | null;

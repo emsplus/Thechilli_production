@@ -15,6 +15,7 @@ import { GstSettingsCard } from "./GstSettingsCard";
 import { KitchenTargetCard } from "./KitchenTargetCard";
 import { KitchenStatusCard } from "./KitchenStatusCard";
 import { BusinessTypeCard } from "./BusinessTypeCard";
+import { NotificationsCard } from "./NotificationsCard";
 import { bizCapsOf } from "@/lib/business";
 import { refreshRestaurantMeta } from "@/lib/restaurantMeta";
 import { timezoneLabel } from "@/lib/timezoneLabel";
@@ -199,6 +200,7 @@ export function RestaurantTab() {
 
         <KitchenStatusCard />
         <KitchenTargetCard />
+        <NotificationsCard />
       </div>
     </form>
   );

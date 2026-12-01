@@ -8,11 +8,16 @@ Managers (attendance.manage) correct records with a mandatory reason: the record
 the before / after of every edit is in audit_logs (entity 'attendance_record'), readable per record. A manager without
 settings.owner cannot correct their own records.
 
+Face check-in (docs/FACE_ATTENDANCE.md, off unless FACE_ENABLED): clock_in / clock_out optionally carry a face challenge
+answer (ClockIn / ClockOutIn extend FaceProofIn). When one is given, it must pass liveness (app/services/face_liveness.py)
+and match the caller's own enrolled face BEFORE anything is written -- a failed or missing face check never creates or
+closes a record. Omitted entirely, clocking in/out is exactly the plain button it always was.
+
 Late and absent come from per-weekday schedules (attendance_schedules); a user without a schedule for a day is never late or
 absent that day. Days are outlet-local (the outlet's timezone; India = Asia/Kolkata). The report links each day to the user's
 cash sessions (docs/CASH_SESSIONS.md) at that outlet by reading them; cash sessions themselves are unchanged."""
 import uuid
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -25,10 +30,17 @@ from app.core.permissions import P
 from app.models.core import AuditLog, CashSession, User
 from app.models.frontdesk import AttendanceRecord, AttendanceSchedule
 from app.schemas.frontdesk import (
-    AttendanceDay, AttendanceHistoryItem, AttendanceOut, AttendanceReportOut, AttendanceUserSummary, CashSessionRef, ScheduleDay,
+    AttendanceDay,
+    AttendanceHistoryItem,
+    AttendanceOut,
+    AttendanceReportOut,
+    AttendanceUserSummary,
+    CashSessionRef,
+    ScheduleDay,
     ScheduleOut,
 )
-from app.services import audit, outlets as outlets_svc
+from app.services import audit
+from app.services import outlets as outlets_svc
 from app.services.reservations import aware, coded, outlet_tz
 
 MAX_BACKDATE = timedelta(hours=24)
@@ -38,7 +50,7 @@ ENTITY = "attendance_record"
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _minutes(a: datetime, b: datetime) -> int:
@@ -98,7 +110,34 @@ def open_record(db: Session, restaurant_id, user_id) -> AttendanceRecord | None:
         AttendanceRecord.clock_out_at.is_(None), AttendanceRecord.voided_at.is_(None)))
 
 
+def _verify_face_if_given(db: Session, p, data) -> None:
+    """When `data` carries a face challenge answer (ClockIn / ClockOutIn's FaceProofIn fields), it must pass liveness
+    and match the caller's own enrolled face. Raises before anything else runs; a failed check never touches
+    attendance. No challenge id given at all -> no-op (the plain button clock-in / out)."""
+    proof = data.face_proof()
+    if proof is None:
+        return
+    if not settings.face_enabled:
+        raise HTTPException(404, "Face check-in is not available")
+    from app.models.face import FaceEnrollment
+    from app.services.face_liveness import FRONT, check
+    from app.services.face_matching import deserialize_embedding, is_match
+
+    enrollment = db.scalar(select(FaceEnrollment).where(FaceEnrollment.restaurant_id == p.restaurant_id, FaceEnrollment.user_id == p.user_id))
+    if not enrollment:
+        raise HTTPException(400, "No face enrolled for this account")
+    samples = check(db, p.restaurant_id, p.user_id, proof, "attendance", labels=data.face_labels())
+    matched, _ = is_match(deserialize_embedding(enrollment.embedding_enc), samples[FRONT].embedding)
+    if not matched:
+        db.rollback()
+        raise HTTPException(401, "Face did not match the enrolled face. Please try again or ask a manager for help.")
+    db.commit()  # the accepted frame (face_liveness._remember) is kept even if the clock-in below somehow fails
+
+
 def clock_in(db: Session, p, data, user_agent: str | None) -> tuple[AttendanceRecord, bool]:
+    # The replay check comes first: a face challenge is single-use, so re-verifying it on a lost-response retry of an
+    # already-successful clock-in would consume nothing (already consumed) and fail the retry outright instead of
+    # just replaying the original record.
     if data.client_uuid:
         dup = db.scalar(select(AttendanceRecord).where(AttendanceRecord.restaurant_id == p.restaurant_id,
                                                        AttendanceRecord.client_uuid == data.client_uuid))
@@ -106,6 +145,7 @@ def clock_in(db: Session, p, data, user_agent: str | None) -> tuple[AttendanceRe
             if dup.user_id != p.user_id:
                 raise HTTPException(409, "This idempotency key was used by someone else")
             return dup, False
+    _verify_face_if_given(db, p, data)
     oid = outlets_svc.outlet_of(db, p)
     tz = outlet_tz(db, oid)
     at = _when(data.at, tz)
@@ -133,13 +173,25 @@ def clock_in(db: Session, p, data, user_agent: str | None) -> tuple[AttendanceRe
 
 def clock_out(db: Session, p, data, user_agent: str | None) -> AttendanceRecord:
     if data.client_uuid:
+        # Lock-free peek first: a replay of an already-successful clock-out must not spend the single-use face
+        # challenge on it (and _verify_face_if_given commits/rolls back its own transaction, which would release a
+        # with_for_update() lock taken before it -- so that lock is only ever taken AFTER the face check, not across it).
+        peek = db.scalar(select(AttendanceRecord).where(
+            AttendanceRecord.restaurant_id == p.restaurant_id, AttendanceRecord.client_uuid == data.client_uuid,
+            AttendanceRecord.user_id == p.user_id))
+        if peek is None:
+            raise HTTPException(404, "Attendance record not found")
+        if peek.clock_out_at is not None or peek.voided_at is not None:
+            return peek  # replay
+    _verify_face_if_given(db, p, data)
+    if data.client_uuid:
         r = db.scalar(select(AttendanceRecord).where(
             AttendanceRecord.restaurant_id == p.restaurant_id, AttendanceRecord.client_uuid == data.client_uuid,
             AttendanceRecord.user_id == p.user_id).with_for_update())
         if r is None:
             raise HTTPException(404, "Attendance record not found")
         if r.clock_out_at is not None or r.voided_at is not None:
-            return r  # replay
+            return r  # replay (lost a race with another request between the peek above and this lock)
     else:
         r = db.scalar(select(AttendanceRecord).where(
             AttendanceRecord.restaurant_id == p.restaurant_id, AttendanceRecord.user_id == p.user_id,
@@ -384,8 +436,8 @@ def report(db: Session, p, from_date: date | None, to_date: date | None, outlet_
     rq = select(AttendanceRecord).where(AttendanceRecord.restaurant_id == p.restaurant_id, AttendanceRecord.outlet_id == oid,
                                         AttendanceRecord.work_date >= lo, AttendanceRecord.work_date <= hi,
                                         AttendanceRecord.voided_at.is_(None))
-    lo_utc = _at(lo, time(0), tz).astimezone(timezone.utc)
-    hi_utc = _at(hi + timedelta(days=1), time(0), tz).astimezone(timezone.utc)
+    lo_utc = _at(lo, time(0), tz).astimezone(UTC)
+    hi_utc = _at(hi + timedelta(days=1), time(0), tz).astimezone(UTC)
     cq = select(CashSession).where(CashSession.restaurant_id == p.restaurant_id, CashSession.outlet_id == oid,
                                    CashSession.opened_at >= lo_utc, CashSession.opened_at < hi_utc)
     if user_id:

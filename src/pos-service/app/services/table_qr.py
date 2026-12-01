@@ -13,11 +13,13 @@ import base64
 import hashlib
 import hmac
 import re
+import secrets
 import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dtime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -25,11 +27,30 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import Principal
 from app.core.config import settings
+from app.core.permissions import P
+from app.core.security import hash_password
 from app.core.tenancy import bind_tenant
-from app.models.core import Category, DiningTable, MenuItem, Outlet, Restaurant
-from app.models.table_qr import REVIEW_COMMENT_MAX, TableQrLink, TableQrSettings, TableReview
-from app.services import abuse, business_type, entitlements
+from app.models.core import (
+    Category,
+    Customer,
+    DiningTable,
+    MenuItem,
+    Outlet,
+    Restaurant,
+    Role,
+    User,
+)
+from app.models.table_qr import (
+    REVIEW_COMMENT_MAX,
+    TableQrLink,
+    TableQrSettings,
+    TableReview,
+)
+from app.schemas.common import OrderIn, OrderLineIn
+from app.services import abuse, business_type, entitlements, order_rules
+from app.services import orders as orders_svc
 from app.services.order_rules import is_sold_out
 from app.services.receipt_links import TokenBucket
 
@@ -116,7 +137,7 @@ def urls(base: str, restaurant_id: uuid.UUID, table_id: uuid.UUID | None, gen: i
 def get_settings(db: Session, rid: uuid.UUID, *, create: bool = False) -> TableQrSettings:
     s = db.get(TableQrSettings, rid)
     if s is None:
-        s = TableQrSettings(restaurant_id=rid, menu_enabled=True, reviews_enabled=True, general_gen=1)
+        s = TableQrSettings(restaurant_id=rid, menu_enabled=True, reviews_enabled=True, ordering_enabled=False, general_gen=1)
         if create:
             db.add(s)
             db.flush()
@@ -130,11 +151,11 @@ def table_gens(db: Session, rid: uuid.UUID) -> dict[uuid.UUID, TableQrLink]:
 def regenerate_table(db: Session, rid: uuid.UUID, table: DiningTable) -> int:
     link = db.get(TableQrLink, table.id, with_for_update=True)
     if link is None:
-        link = TableQrLink(table_id=table.id, restaurant_id=rid, gen=2, rotated_at=datetime.now(timezone.utc))
+        link = TableQrLink(table_id=table.id, restaurant_id=rid, gen=2, rotated_at=datetime.now(UTC))
         db.add(link)
     else:
         link.gen = link.gen + 1 if link.gen < 0xFFFF else 1  # wraps after 65,534 regenerations of one table
-        link.rotated_at = datetime.now(timezone.utc)
+        link.rotated_at = datetime.now(UTC)
     db.flush()
     return link.gen
 
@@ -252,9 +273,9 @@ def menu_payload(db: Session, ctx: Ctx) -> dict:
     items.sort(key=lambda i: (rank[i.category_id], i.name.lower()))
     out = []
     for i in items:
-        variants = [{"name": v.name, "price": _paise(i.price + v.price_delta)}
+        variants = [{"id": str(v.id), "name": v.name, "price": _paise(i.price + v.price_delta)}
                     for v in sorted(i.variants, key=lambda v: (v.price_delta, v.name)) if v.is_active]
-        out.append({"category": str(i.category_id), "name": i.name, "description": i.description or "",
+        out.append({"id": str(i.id), "category": str(i.category_id), "name": i.name, "description": i.description or "",
                     "food_type": i.food_type, "price": _paise(i.price), "variants": variants,
                     "image": i.thumb_url or i.image_url, "sold_out": is_sold_out(i, today)})
     used = {i["category"] for i in out}
@@ -272,6 +293,109 @@ def menu_payload(db: Session, ctx: Ctx) -> dict:
 
 
 menu_limiter = TokenBucket()
+
+
+# ------------------------------------------------------------------------------------------------ customer self-ordering
+GUEST_NAME_MAX = 80
+
+
+def clean_guest_phone(v: str | None) -> str | None:
+    """'' / None -> None. An Indian mobile as +91XXXXXXXXXX, else 422 (unlike clean_contact, never an email: the order
+    confirmation and any later call from staff both need an actual phone)."""
+    t = (v or "").strip()
+    if not t:
+        return None
+    d = re.sub(r"[\s()-]", "", t)
+    d = d.removeprefix("+")
+    if d.startswith("91") and len(d) == 12:
+        d = d[2:]
+    elif d.startswith("0") and len(d) == 11:
+        d = d[1:]
+    if re.fullmatch(r"[6-9]\d{9}", d):
+        return "+91" + d
+    raise QrError(422, "invalid_phone", "Enter a 10-digit mobile number, or leave it empty.")
+
+
+def _system_user(db: Session, rid: uuid.UUID) -> User:
+    """The one account every self-order of this restaurant is attributed to (created_by, docs/TABLE_QR_ORDERING.md):
+    lazily created, never logs in (is_active false, a random unusable password) -- its only job is to be a real row
+    Order.created_by can point at, with a name staff recognise in Orders / KOT / reports."""
+    username = f"qr-{rid.hex}"  # users.username is String(40): "qr-" + 32 hex chars = 35, well under it
+    u = db.scalar(select(User).where(User.restaurant_id == rid, User.username == username))
+    if u is None:
+        u = User(restaurant_id=rid, username=username, full_name="Customer self-order (QR)", role=Role.waiter,
+                 password_hash=hash_password(secrets.token_urlsafe(32)), is_active=False)
+        db.add(u)
+        db.flush()
+    return u
+
+
+def _guest_principal(db: Session, ctx: Ctx) -> Principal:
+    u = _system_user(db, ctx.restaurant.id)
+    # Minimal, explicit permissions (not the waiter role's full set): only what placing and sending an order needs.
+    return Principal(user_id=u.id, restaurant_id=ctx.restaurant.id, role=Role.waiter, outlet_id=ctx.table.outlet_id,
+                     outlet_ids=None, permissions=frozenset({P.ORDERS_CREATE, P.KOT_SEND}))
+
+
+def _find_or_create_customer(db: Session, rid: uuid.UUID, name: str | None, phone: str | None) -> uuid.UUID | None:
+    if not phone:
+        return None
+    c = db.scalar(select(Customer).where(Customer.restaurant_id == rid, Customer.phone == phone))
+    if c is None:
+        c = Customer(restaurant_id=rid, name=name, phone=phone)
+        db.add(c)
+        db.flush()
+    elif name and c.name != name:
+        c.name = name
+    return c.id
+
+
+def throttle_order(ip: str, qr_key: str) -> None:
+    ipk = _hk("ip", ip)
+    try:
+        abuse.throttle([("tqr:ord:ipt:" + ipk + ":" + qr_key[:33], settings.table_qr_order_per_ip_table_per_hour),
+                        ("tqr:ord:tbl:" + qr_key[:33], settings.table_qr_order_per_table_per_hour)],
+                       window=timedelta(hours=1), what="orders")
+    except HTTPException as e:
+        raise QrError(429, "rate_limited",
+                      "Too many orders from this table just now. Please ask the staff, or wait a few minutes.",
+                      headers=e.headers) from None
+
+
+def submit_order(db: Session, ctx: Ctx, ip: str, *, guest_name: str | None, guest_phone: str | None,
+                 lines: list[OrderLineIn], note: str | None) -> dict:
+    """Places the order AND sends it to the kitchen in one guest action (docs/TABLE_QR_ORDERING.md): there is no
+    separate "send to kitchen" step here, unlike the staff apps -- a customer has no KOT button, and holding items
+    back on a table nobody is watching defeats the point. Payment stays at the counter; nothing here touches billing.
+
+    A second scan at the same table (more food, later in the meal) adds to whatever order is already open there --
+    exactly like a waiter sending a second round -- rather than being refused as a conflicting second order."""
+    if ctx.table is None or not ctx.cfg.ordering_enabled:
+        raise inactive()
+    throttle_order(ip, ctx.qr_key)
+    name = clean_name(guest_name)
+    phone = clean_guest_phone(guest_phone)
+    p = _guest_principal(db, ctx)
+    customer_id = _find_or_create_customer(db, ctx.restaurant.id, name, phone)
+    order_note = clean_text(note, 300)
+    if not customer_id and name:  # no phone given: the name still reaches staff, just not the CRM
+        order_note = (f"Guest: {name}" + (f" -- {order_note}" if order_note else "")) if name else order_note
+    # create_order() itself takes the table's row lock and atomically checks for an existing open order
+    # (order_rules.refuse_second_order) -- always attempting it first, and only falling back to add_lines on the
+    # 409 it raises, means the "is there already an order here" decision is made under that one lock. An unlocked
+    # pre-check here (the previous shape of this function) could read "no order yet" for two near-simultaneous first
+    # scans at an empty table, and the second to actually commit would then be wrongly refused as a conflicting
+    # second order instead of being merged.
+    data = OrderIn(client_uuid=uuid.uuid4(), order_type="indoor", table_id=ctx.table.id, customer_id=customer_id,
+                   note=order_note, lines=lines)
+    try:
+        order = orders_svc.create_order(db, p, data)
+    except order_rules.RuleError as e:
+        if e.code != "table_has_open_order":
+            raise
+        order = orders_svc.add_lines(db, p, uuid.UUID(e.details["existing_order_id"]), uuid.uuid4(), lines)
+    orders_svc.send_kot(db, p, order.id)
+    return {"ok": True, "table": ctx.table.label, "items": len(lines)}
 
 
 # ------------------------------------------------------------------------------------------------ reviews: cleaning
@@ -318,7 +442,7 @@ def clean_contact(v: str | None) -> str | None:
             return t
     else:
         d = re.sub(r"[\s()-]", "", t)
-        d = d[1:] if d.startswith("+") else d
+        d = d.removeprefix("+")
         if d.startswith("91") and len(d) == 12:
             d = d[2:]
         elif d.startswith("0") and len(d) == 11:
@@ -442,7 +566,7 @@ def mark_read(db: Session, rid: uuid.UUID, ids: list[uuid.UUID] | None) -> int:
     q = select(TableReview).where(TableReview.restaurant_id == rid, TableReview.read_at.is_(None))
     if ids is not None:
         q = q.where(TableReview.id.in_(ids or [uuid.uuid4()]))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     rows = db.scalars(q).all()
     for r in rows:
         r.read_at = now

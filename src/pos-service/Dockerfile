@@ -39,8 +39,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home --shell /usr/sbin/nologin app
-RUN apt-get update && apt-get install -y --no-install-recommends libraqm0 libfribidi0 \
- && rm -rf /var/lib/apt/lists/*  # Devanagari shaping for thermal receipts (docs/INDIA.md)
+RUN apt-get update && apt-get install -y --no-install-recommends libraqm0 libfribidi0 tesseract-ocr \
+ && rm -rf /var/lib/apt/lists/*
+ # libraqm0 / libfribidi0: Devanagari shaping for thermal receipts (docs/INDIA.md)
+ # tesseract-ocr: free local OCR fallback (AI_OCR_PROVIDER=tesseract|auto, app/services/ocr_tesseract.py) -- pytesseract
+ # only wraps this binary, it does not bundle it
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 # Code is owned by root and read-only for the app user; only /app/storage is writable (mount a volume there).

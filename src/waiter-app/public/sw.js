@@ -59,3 +59,28 @@ self.addEventListener("fetch", (event) => {
   }
   event.respondWith((async () => (await caches.match(req)) || fetch(req))());
 });
+
+/* Web Push (pos-service docs/BILL_NOTIFICATIONS.md): payload is JSON {title, body, data}. Only reachable in the web
+   build (SwRegister.tsx never registers this worker in the native/Capacitor build -- that build would need FCM via
+   Capacitor's own Push Notifications plugin for the app to be woken while fully closed, not web-push). */
+self.addEventListener("push", (event) => {
+  let payload = { title: "Chilli Staff", body: "" };
+  try { payload = { ...payload, ...event.data.json() }; } catch { /* a push with no/odd body: show the generic title */ }
+  event.waitUntil(self.registration.showNotification(payload.title, {
+    body: payload.body,
+    icon: "/icon-192.png",
+    data: payload.data || {},
+    tag: payload.data?.bill_id ? `bill-${payload.data.bill_id}` : undefined,
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = event.notification.data?.type === "bill_finalized" ? "/orders" : "/more";
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = all.find((c) => new URL(c.url).origin === self.location.origin);
+    if (existing) { await existing.focus(); if ("navigate" in existing) await existing.navigate(path); return; }
+    await self.clients.openWindow(path);
+  })());
+});

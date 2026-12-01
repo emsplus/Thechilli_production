@@ -7,9 +7,14 @@ import type { OpPayload, SyncResultOut } from "./types";
  */
 export interface RestCall { method: "POST"; path: string; body: Record<string, unknown> }
 
+/** Face check-in fields of a clock tap (docs/FACE_ATTENDANCE.md), omitted entirely when the tap carried no face proof. */
+function faceProofBody(op: Extract<OpPayload, { type: "clock_in" | "clock_out" }>): Record<string, unknown> {
+  return op.face_challenge_id ? { face_challenge_id: op.face_challenge_id, face_frames: op.face_frames ?? [] } : {};
+}
+
 export function restCall(op: OpPayload): RestCall | null {
-  if (op.type === "clock_in") return { method: "POST", path: "/attendance/clock-in", body: { client_uuid: op.client_uuid, at: op.at, device: op.device } };
-  if (op.type === "clock_out") return { method: "POST", path: "/attendance/clock-out", body: { ...(op.client_uuid ? { client_uuid: op.client_uuid } : {}), at: op.at, device: op.device } };
+  if (op.type === "clock_in") return { method: "POST", path: "/attendance/clock-in", body: { client_uuid: op.client_uuid, at: op.at, device: op.device, ...faceProofBody(op) } };
+  if (op.type === "clock_out") return { method: "POST", path: "/attendance/clock-out", body: { ...(op.client_uuid ? { client_uuid: op.client_uuid } : {}), at: op.at, device: op.device, ...faceProofBody(op) } };
   if (op.type !== "cancel_order" || !op.server_order_id) return null;
   // Not yet on a KOT: the waiter-level route (orders.cancel_unsent). With a KOT: the cashier/manager route (orders.cancel).
   return op.unsent

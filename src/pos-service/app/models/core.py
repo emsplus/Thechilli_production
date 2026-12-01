@@ -4,8 +4,25 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Date, LargeBinary, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, JSON, Numeric, String, Text,
-    UniqueConstraint, func, text as text_,
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy import (
+    text as text_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -147,7 +164,9 @@ class Restaurant(Base, TimestampMixin):
     @property
     def tax_word(self) -> str:
         """GST, for every India restaurant (the engine mode does not change it): the word clients print for the tax."""
-        from app.services.money import tax_word as _w  # local import: services import models
+        from app.services.money import (
+            tax_word as _w,  # local import: services import models
+        )
         return _w(self.tax_mode)
 
     @property
@@ -335,6 +354,9 @@ class MenuItem(Base, TimestampMixin):
     # "Sold out today" (86): the restaurant-local date the dish is sold out for. Any other day it is available again, so the
     # switch resets itself at midnight (restaurant timezone) without a job. Null = available (docs/ORDER_RULES.md).
     sold_out_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Quick POS numeric codes (docs/MENU_QUICK_CODES.md): GET /menu/items sorts favourites first, so they land on the
+    # lowest, fastest-to-type codes. Owner/manager toggled (menu.manage); not shown to guests, not printed anywhere.
+    is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     variants: Mapped[list["MenuVariant"]] = relationship(back_populates="item", cascade="all, delete-orphan")
 
     @property
@@ -906,19 +928,25 @@ class PurchaseInvoice(Base, TimestampMixin):
     @property
     def bill(self) -> dict | None:
         """Printed header / tax rows / currency (INR or null) of the scanned bill (see services.purchases.bill_view)."""
-        from app.services.purchases import bill_view  # local import: services import models
+        from app.services.purchases import (
+            bill_view,  # local import: services import models
+        )
         return bill_view(self.extracted_json)
 
     @property
     def currency_warning(self) -> dict | None:
         """{code: not_inr, message} while the bill read is in another currency (services.purchases.NOT_INR_CODE)."""
-        from app.services.purchases import currency_warning  # local import: services import models
+        from app.services.purchases import (
+            currency_warning,  # local import: services import models
+        )
         return currency_warning(self.extracted_json)
 
     @property
     def retry_extraction_allowed(self) -> bool:
         """Failed, or still `uploaded` long after its last claim (the background job was lost, e.g. API restart)."""
-        from app.services.purchases import is_stale  # local import: services import models
+        from app.services.purchases import (
+            is_stale,  # local import: services import models
+        )
         return self.status == PurchaseStatus.failed or (self.status == PurchaseStatus.uploaded and is_stale(self))
 
 
@@ -1323,7 +1351,7 @@ class WhatsAppContact(Base):
     opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-from app.models import inventory as _inventory_models  # noqa: E402,F401  (registers the procurement / stock tables)
+from app.models import inventory as _inventory_models  # noqa: F401  (registers the procurement / stock tables)
 
 # ------------------------------------------------------------------------------------------------ delivery (docs/DELIVERY_API.md)
 DELIVERY_STATES = ("placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled")
@@ -1407,7 +1435,7 @@ class DeliveryOutbox(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-from sqlalchemy import BigInteger as _BigInteger  # noqa: E402
+from sqlalchemy import BigInteger as _BigInteger
 
 
 class BillingUsageOutbox(Base):

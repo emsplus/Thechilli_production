@@ -8,3 +8,7 @@ from app.models.mail import DailyReportEmail, EmailOtp  # noqa: F401,E402
 from app.models.devices import *  # noqa: F401,F403,E402
 from app.models.voice_wake import VoiceWakeSample  # noqa: F401,E402
 from app.models.table_qr import TableQrLink, TableQrSettings, TableReview  # noqa: F401,E402
+from app.models.leave import LeaveBalance, LeaveRequest, LeaveType  # noqa: F401,E402
+from app.models.payroll import Payslip, SalaryStructure  # noqa: F401,E402
+from app.models.face import FaceChallenge, FaceEnrollment, FaceFrame  # noqa: F401,E402
+from app.models.push import PushSubscription  # noqa: F401,E402

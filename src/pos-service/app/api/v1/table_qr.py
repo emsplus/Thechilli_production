@@ -1,8 +1,9 @@
-"""Table QR codes and guest reviews (docs/TABLE_QR_REVIEWS.md).
+"""Table QR codes, guest reviews (docs/TABLE_QR_REVIEWS.md) and customer self-ordering (docs/TABLE_QR_ORDERING.md).
 
 Owner side (Bearer): QR links per table + a restaurant-wide one, regenerate, switches, the reviews list.
-Public side (no login; the signed token in the URL is the capability, see services/table_qr.py): the view-only menu JSON, the
-review form's header JSON and the review POST, plus the two page shells /m/{token} and /rv/{token} and their static files."""
+Public side (no login; the signed token in the URL is the capability, see services/table_qr.py): the view-only menu JSON
+(now also carrying item/variant ids and `ordering_enabled`), the review form's header JSON and the review POST, the
+order POST, plus the two page shells /m/{token} and /rv/{token} and their static files."""
 import uuid
 from datetime import date
 from pathlib import Path
@@ -17,6 +18,7 @@ from app.api.deps import P, Principal, current_principal, require_feature, requi
 from app.core.config import settings
 from app.core.db import get_db
 from app.models.core import DiningTable, Restaurant
+from app.schemas.common import OrderLineIn
 from app.services import audit, business_type, outlets
 from app.services import table_qr as svc
 
@@ -32,12 +34,13 @@ def _ip(request: Request) -> str:
 class QrSettingsIn(BaseModel):
     menu_enabled: bool | None = None
     reviews_enabled: bool | None = None
+    ordering_enabled: bool | None = None
     google_review_url: str | None = Field(default=None, max_length=600)
 
 
 def _settings_out(s) -> dict:
     return {"menu_enabled": bool(s.menu_enabled), "reviews_enabled": bool(s.reviews_enabled),
-            "google_review_url": s.google_review_url}
+            "ordering_enabled": bool(s.ordering_enabled), "google_review_url": s.google_review_url}
 
 
 @router.get("/table-qr", dependencies=[qr_plan])
@@ -96,6 +99,8 @@ def put_settings(data: QrSettingsIn, p: Principal = Depends(require_perm(P.SETTI
         s.menu_enabled = changes["menu_enabled"] = data.menu_enabled
     if data.reviews_enabled is not None:
         s.reviews_enabled = changes["reviews_enabled"] = data.reviews_enabled
+    if data.ordering_enabled is not None:
+        s.ordering_enabled = changes["ordering_enabled"] = data.ordering_enabled
     if "google_review_url" in data.model_fields_set:
         s.google_review_url = changes["google_review_url"] = svc.clean_google_url(data.google_review_url)
     if changes:
@@ -173,6 +178,8 @@ def public_menu(token: str, request: Request, db: Session = Depends(get_db)):
     body["table"] = {"label": ctx.table.label} if ctx.table is not None else None
     body["review_path"] = (f"/rv/{svc.make_token(svc.KIND_REVIEW, ctx.restaurant.id, ctx.parsed.table_id, ctx.parsed.gen)}"
                            if ctx.cfg.reviews_enabled else None)
+    # Ordering needs a table (docs/TABLE_QR_ORDERING.md): the restaurant-wide ("general") QR stays view-only even when on.
+    body["ordering_enabled"] = bool(ctx.cfg.ordering_enabled and ctx.table is not None)
     return JSONResponse(body, headers={"Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -189,6 +196,32 @@ def public_review_submit(token: str, data: ReviewIn, request: Request, db: Sessi
     ctx = _resolve(db, request, token, svc.KIND_REVIEW)
     return svc.submit_review(db, ctx, _ip(request), rating=data.rating, comment=data.comment, name=data.name,
                              contact=data.contact, honeypot=data.website)
+
+
+# ------------------------------------------------------------------------------------------------ public: self-ordering
+class GuestOrderLineIn(BaseModel):
+    item_id: uuid.UUID
+    variant_id: uuid.UUID | None = None
+    quantity: int = Field(ge=1, le=99)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class GuestOrderIn(BaseModel):
+    guest_name: str | None = Field(default=None, max_length=svc.GUEST_NAME_MAX)
+    guest_phone: str | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=300)
+    lines: list[GuestOrderLineIn] = Field(min_length=1, max_length=40)
+
+
+@router.post("/table-qr/public/order/{token}", status_code=201)
+def public_order_submit(token: str, data: GuestOrderIn, request: Request, db: Session = Depends(get_db)):
+    """Places the order and sends it to the kitchen in one step (docs/TABLE_QR_ORDERING.md); payment stays at the
+    counter. 404 qr_inactive when ordering is off for this restaurant or the code is a restaurant-wide ("general")
+    one -- ordering needs a real table."""
+    ctx = _resolve(db, request, token, svc.KIND_MENU)
+    lines = [OrderLineIn(item_id=l.item_id, variant_id=l.variant_id, quantity=l.quantity, note=l.note) for l in data.lines]
+    return svc.submit_order(db, ctx, _ip(request), guest_name=data.guest_name, guest_phone=data.guest_phone,
+                            lines=lines, note=data.note)
 
 
 # ------------------------------------------------------------------------------------------------ public pages (outside /api/v1)

@@ -5,15 +5,67 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import ai, audit, auth, billing, cash_sessions, comms, crm, delivery, expenses, inventory, media, menu, menu_extras, online_payments, orders, outlets, printing, provision, public, recipe_ai, reorder, reports, restaurant, roles, stock, sync, system, voice_aliases, voice_wake, waiter
-from app.api.v1 import attendance, auth_otp, daily_report as daily_report_api, mfa as mfa_api, reservations, setup as setup_api
-from app.api.v1 import staff_devices, table_qr as table_qr_api, wallet as wallet_api
+from app.api.v1 import (
+    ai,
+    attendance,
+    audit,
+    auth,
+    auth_otp,
+    billing,
+    cash_sessions,
+    comms,
+    crm,
+    delivery,
+    expenses,
+    inventory,
+    leave,
+    media,
+    menu,
+    menu_extras,
+    online_payments,
+    orders,
+    outlets,
+    payroll,
+    printing,
+    provision,
+    public,
+    recipe_ai,
+    reorder,
+    reports,
+    reservations,
+    restaurant,
+    roles,
+    staff_devices,
+    stock,
+    sync,
+    system,
+    voice_aliases,
+    voice_wake,
+    waiter,
+)
+from app.api.v1 import daily_report as daily_report_api
+from app.api.v1 import face as face_api
+from app.api.v1 import mfa as mfa_api
+from app.api.v1 import push as push_api
+from app.api.v1 import setup as setup_api
+from app.api.v1 import table_qr as table_qr_api
+from app.api.v1 import wallet as wallet_api
 from app.core import errors, tenancy  # noqa: F401 - tenancy installs the per-transaction tenant listener
 from app.core.config import settings
 from app.core.http import HardeningMiddleware
-from app.services import reorder as services_reorder  # also installs the after-commit hook that sends re-order emails
+from app.services import (
+    reorder as services_reorder,  # also installs the after-commit hook that sends re-order emails
+)
 
 log = logging.getLogger("app.startup")
+
+
+def _warm_up_face_models() -> None:
+    from app.services.face_arcface import warm_up
+    try:
+        warm_up()
+    except Exception:  # never take the API down over a warm-up; the first real check just loads them instead
+        log.exception("Face model warm-up failed")
 
 
 def _recover_extractions() -> None:
@@ -35,10 +87,15 @@ async def lifespan(_: FastAPI):
                                 tenant_tables=tuple(rls.all_tables()), log=log)  # raises: the API does not start
     # Off the event loop and non-blocking: OCR calls can take a while; startup must not wait for them.
     threading.Thread(target=_recover_extractions, name="ocr-recovery", daemon=True).start()
+    if settings.face_enabled:
+        # Loads the ~280MB ArcFace model pack + anti-spoof models now, in the background, so the first real
+        # enroll/verify/attendance request after a deploy or restart does not block on it (docs/FACE_ATTENDANCE.md).
+        threading.Thread(target=_warm_up_face_models, name="face-warmup", daemon=True).start()
     from app.services import printing as services_printing
     services_printing.start_sweeper()  # stale `sent` print jobs / expired slips, off the hub poll path
     services_reorder.start_sweeper()  # low items that waited for their supplier's email window (no-op when email is not set up)
-    from app.services import gemini, voice_order as services_voice
+    from app.services import gemini
+    from app.services import voice_order as services_voice
     gemini.log_startup_warnings()
     from app.services import mail as services_mail
     services_mail.check_config()  # SMTP host without a sender (SMTP_FROM): loud error instead of silent failures later
@@ -97,6 +154,10 @@ v1.include_router(system.router)
 v1.include_router(restaurant.router)
 v1.include_router(reservations.router)
 v1.include_router(attendance.router)
+v1.include_router(leave.router)
+v1.include_router(payroll.router)
+v1.include_router(face_api.router)
+v1.include_router(push_api.router)
 v1.include_router(setup_api.router)
 v1.include_router(outlets.router)
 v1.include_router(reorder.router)
@@ -135,7 +196,7 @@ def health_ready():
             db.execute(text("SELECT 1"))
             rev = (db.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
                    if db.scalar(text("SELECT to_regclass('alembic_version')")) else None)
-    except Exception:  # noqa: BLE001 - any failure means not ready; the detail is logged, never returned
+    except Exception:
         logging.getLogger(__name__).warning("readiness: database check failed", exc_info=True)
         db_state, rev = "down", None
     head = _migration_head()

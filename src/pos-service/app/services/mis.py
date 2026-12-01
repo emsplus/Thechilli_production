@@ -9,7 +9,16 @@ from fastapi import HTTPException
 from sqlalchemy import Date, String, and_, cast, func, or_, select
 
 from app.models.core import (
-    Bill, BillLine, Expense, Order, OrderLine, OrderStatus, Outlet, Payment, PurchaseInvoice, PurchaseStatus, Refund, Restaurant, User,
+    Bill,
+    BillLine,
+    Expense,
+    Outlet,
+    Payment,
+    PurchaseInvoice,
+    PurchaseStatus,
+    Refund,
+    Restaurant,
+    User,
 )
 from app.services import order_kinds, reports
 from app.services.reports import Ctx, Z, _f
@@ -190,12 +199,13 @@ def payments_report(c: Ctx, d_from: date, d_to: date) -> dict:
 
 # ------------------------------------------------------------------------------------------------ 3. period sales
 def period_sales(c: Ctx, d_from: date, d_to: date, group_by: str = "day") -> dict:
-    """Daily or monthly sales summary (local calendar): bills, subtotal, tax, gross, discounts, service charge, refunds by their
-    own date, net = gross - refunds, average bill."""
-    if group_by not in ("day", "month"):
-        raise HTTPException(422, "group_by must be day or month")
+    """Hourly, daily or monthly sales summary (local calendar): bills, subtotal, tax, gross, discounts, service charge,
+    refunds by their own date, net = gross - refunds, average bill. `hour` is meant for a single day (e.g. today) --
+    asking for it over a wide date range still works, it just returns one bucket per hour of every day in the range."""
+    if group_by not in ("hour", "day", "month"):
+        raise HTTPException(422, "group_by must be hour, day or month")
     start, end = c.window(d_from, d_to)
-    fmt = "YYYY-MM-DD" if group_by == "day" else "YYYY-MM"
+    fmt = {"hour": "YYYY-MM-DD HH24:00", "day": "YYYY-MM-DD", "month": "YYYY-MM"}[group_by]
     key = func.to_char(func.timezone(c.tz, Bill.sale_at), fmt)
     rows = c.db.execute(select(key, func.count(Bill.id), func.sum(Bill.subtotal), func.sum(Bill.tax_amount), func.sum(Bill.total),
                                func.sum(Bill.discount_amount), func.sum(Bill.service_charge_amount))

@@ -13,7 +13,7 @@ the cashier discount cap value is a restaurant setting; ``bills.discount.over_li
 """
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from app.models.core import Role
 
@@ -92,6 +92,17 @@ class P:
     ATTENDANCE_CLOCK = "attendance.clock"        # clock the caller in / out, read own attendance
     ATTENDANCE_MANAGE = "attendance.manage"      # everyone's attendance: corrections (with reason), schedules, reports
     SETUP_MANAGE = "setup.manage"                # read the setup checklist, skip / un-skip a step
+    # staff leave (docs/LEAVES.md)
+    LEAVES_APPLY = "leaves.apply"    # apply for own leave, see own requests and balance
+    LEAVES_MANAGE = "leaves.manage"  # leave types, everyone's requests: approve / reject / cancel, balances
+    # payroll v1 (docs/PAYROLL.md); owner only -- unlike attendance / leave, salary is not a manager-level permission by default
+    PAYROLL_VIEW_SELF = "payroll.view_self"  # see the caller's own payslips
+    PAYROLL_MANAGE = "payroll.manage"        # salary structures, generate / finalize / mark paid, everyone's payslips
+    # face check-in v1 (docs/FACE_ATTENDANCE.md); OFF by default (FACE_ENABLED) -- biometric data, needs owner consent / legal review first
+    FACE_ENROLL = "face.enroll"  # enrol / verify the caller's own face
+    FACE_MANAGE = "face.manage"  # reset anyone's enrolled face
+    # Web Push for owner/manager (docs/BILL_NOTIFICATIONS.md): "a bill was cut" etc., even with the app/PWA closed
+    PUSH_SUBSCRIBE = "push.subscribe"  # register / unregister this browser for push notifications
     # platform credit (PAYG wallet held by platform-core, docs/PAYG_BILLING.md)
     BILLING_VIEW = "billing.view"    # the restaurant's own wallet: balance, trial, ledger, monthly usage, receipts
     BILLING_TOPUP = "billing.topup"  # start an online top-up (flagged off until Razorpay is wired)
@@ -114,11 +125,11 @@ _ADMIN = frozenset({
     P.SYSTEM_VIEW, P.SETTINGS_MANAGE, P.OUTLETS_MANAGE, P.OUTLETS_ACCESS_ALL, P.STAFF_VIEW, P.STAFF_CREATE,
     P.SHIFTS_MANAGE, P.TABLES_ASSIGN, P.BILLING_VIEW, P.ORDERS_CANCEL_AFTER_KITCHEN, P.BILLS_SKIP_KITCHEN})  # owner manager
 _FRONT = frozenset({P.RESERVATIONS_MANAGE})                                       # owner manager cashier waiter
-_CLOCK = frozenset({P.ATTENDANCE_CLOCK})                                          # every system role
-_BACK = frozenset({P.ATTENDANCE_MANAGE, P.SETUP_MANAGE, P.DEVICES_MANAGE, P.STAFF_PIN_MANAGE})  # owner manager
+_CLOCK = frozenset({P.ATTENDANCE_CLOCK, P.LEAVES_APPLY, P.PAYROLL_VIEW_SELF, P.FACE_ENROLL})  # every system role
+_BACK = frozenset({P.ATTENDANCE_MANAGE, P.SETUP_MANAGE, P.DEVICES_MANAGE, P.STAFF_PIN_MANAGE, P.LEAVES_MANAGE, P.FACE_MANAGE, P.PUSH_SUBSCRIBE})  # owner manager
 _OWNER = frozenset({P.STAFF_MANAGE_ROLES, P.STAFF_DEACTIVATE, P.STAFF_RESET_PASSWORD, P.STAFF_MANAGE_OUTLET_ACCESS,
                     P.SETTINGS_OWNER, P.PAYMENTS_SETUP,
-                    P.ROLES_MANAGE, P.USERS_MANAGE, P.BILLING_TOPUP})                             # owner only
+                    P.ROLES_MANAGE, P.USERS_MANAGE, P.BILLING_TOPUP, P.PAYROLL_MANAGE})            # owner only
 
 SYSTEM_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     Role.owner.value: _POS | _CASHIER | _KITCHEN | _ADMIN | _OWNER | _FRONT | _CLOCK | _BACK,

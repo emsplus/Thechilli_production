@@ -389,6 +389,9 @@ export const api = {
     post<{ results: { op_id: string; status: "synced" | "conflict" | "failed"; detail: string | null; conflicts: { item: string; expected: string; current: string }[] | null; data: Record<string, unknown> | null }[] }>("/sync/operations", syncBody(operations)),
   report: <T,>(name: "daily-sales" | "item-sales" | "order-summary" | "purchases" | "profitability", from: string, to: string) =>
     request<T>(`/reports/${name}?from_date=${from}&to_date=${to}`),
+  /** GET /reports/sales-summary?group_by=hour: one bucket per hour ("YYYY-MM-DD HH24:00", restaurant local time) in [from, to]. */
+  hourlySales: (from: string, to: string) =>
+    request<{ periods: { period: string; bills: number; gross_total: string }[] }>(`/reports/sales-summary?from_date=${from}&to_date=${to}&group_by=hour`),
   customers: (q?: string) => request<Customer[]>(`/customers${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   /** Name and phone are each optional, at least one is required. Duplicate phone -> ApiError 409. */
   createCustomer: (b: { name?: string | null; phone?: string | null; email?: string | null; notes?: string | null }) => post<Customer>("/customers", b),
@@ -657,6 +660,14 @@ export const api = {
     return res.blob();
   },
   async kotSlipBlobUrl(kotId: string): Promise<string> { return URL.createObjectURL(await this.kotSlipBlob(kotId)); },
+  /** GET /push/vapid-public-key: "" when this pos-service has no VAPID keys configured, or 403 (not owner/manager) -- both mean "no push here". */
+  pushVapidPublicKey: async (): Promise<string> => {
+    const res = await authedFetch("/push/vapid-public-key").catch(() => null);
+    if (!res || !res.ok) return "";
+    try { return ((await res.json()) as { public_key: string }).public_key; } catch { return ""; }
+  },
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; user_agent?: string }) => post<void>("/push/subscribe", sub),
+  pushUnsubscribe: (endpoint: string) => post<void>("/push/unsubscribe", { endpoint }),
 };
 
 // ---- Sign-up email code (pos-service docs/EMAIL.md, SIGNUP_EMAIL_VERIFICATION=true) ----
