@@ -8,14 +8,18 @@ permission (the same one the REST endpoint needs) and an `action_id` so a repeat
 Name matching is strict on purpose: an exact name wins, otherwise a UNIQUE partial match; anything ambiguous or unknown comes back
 as an error listing the candidates, so the assistant asks the user instead of guessing.
 """
+import re
 import uuid
 from collections.abc import Callable
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
 from fastapi import HTTPException
+from typing import Literal
+
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.permissions import P
@@ -95,7 +99,7 @@ def pick(rows: list, name: str, label: str):
         return exact[0]
     if len(exact) > 1:
         raise ActionError(f"More than one {label} is named '{name}'. Ask the user which one.")
-    part = [r for r in rows if key in _norm(r.name)]
+    part = [r for r in rows if re.search(r"(?<!\w)" + re.escape(key), _norm(r.name))]  # at the start of a word: "oil" is not "Boiled Egg"
     if len(part) == 1:
         return part[0]
     if not part:
@@ -280,8 +284,8 @@ class _Base(BaseModel):
 class _StockAdjust(_Base):
     idempotency_key: uuid.UUID
     item_id: uuid.UUID
-    quantity: Decimal
-    unit: str
+    quantity: Decimal = Field(allow_inf_nan=False, max_digits=14, decimal_places=3)
+    unit: str = Field(max_length=20)
     kind: str
     reason: str = Field(min_length=3, max_length=300)
 
@@ -296,13 +300,13 @@ class _StockAdjust(_Base):
 class _StockItemCreate(_Base):
     name: str = Field(min_length=1, max_length=200)
     base_unit: str = Field(pattern="^(g|ml|pcs)$")
-    reorder_level: Decimal = Field(default=Decimal(0), ge=0)
+    reorder_level: Decimal = Field(default=Decimal(0), ge=0, allow_inf_nan=False, max_digits=14, decimal_places=3)
 
 
 class _Ing(BaseModel):
     item_id: uuid.UUID
-    quantity: Decimal = Field(gt=0)
-    unit: str
+    quantity: Decimal = Field(gt=0, allow_inf_nan=False, max_digits=14, decimal_places=3)
+    unit: str = Field(max_length=20)
 
 
 class _RecipeSet(_Base):
@@ -313,13 +317,13 @@ class _RecipeSet(_Base):
 class _MenuCreate(_Base):
     category_id: uuid.UUID
     name: str = Field(min_length=1, max_length=200)
-    price: Decimal = Field(ge=0)
-    food_type: str | None = None
+    price: Decimal = Field(ge=0, allow_inf_nan=False, max_digits=12, decimal_places=2)
+    food_type: Literal["veg", "non_veg", "egg"] | None = None
 
 
 class _MenuPrice(_Base):
     item_id: uuid.UUID
-    price: Decimal = Field(ge=0)
+    price: Decimal = Field(ge=0, allow_inf_nan=False, max_digits=12, decimal_places=2)
 
 
 class _MenuSoldOut(_Base):
@@ -328,7 +332,9 @@ class _MenuSoldOut(_Base):
 
 
 def _apply_stock_adjust(db, p, d: _StockAdjust) -> str:
-    inv.adjust(db, p, d.idempotency_key, d.item_id, d.quantity, d.unit, MovementType.wastage if d.kind == "wastage" else MovementType.adjustment, d.reason)
+    done = inv.adjust(db, p, d.idempotency_key, d.item_id, d.quantity, d.unit, MovementType.wastage if d.kind == "wastage" else MovementType.adjustment, d.reason)
+    if done is None:  # this idempotency key was already posted: nothing was written, so do not say it was
+        raise HTTPException(409, "This stock change was already applied")
     return "Stock updated"
 
 
@@ -378,6 +384,20 @@ KINDS: dict[str, tuple[str, type[BaseModel], Callable]] = {
 }
 
 
+@contextmanager
+def _action_lock(action_id: uuid.UUID):
+    """Two Confirms of the same action at once (a double click, two tabs) must not both write: hold a Postgres advisory lock on the
+    action_id, on its OWN connection (the services commit and release the request session's connection), while checking and applying."""
+    from app.core.db import engine
+    key = {"k": f"ai-action:{action_id}"}
+    with engine.connect() as lock:
+        lock.execute(text("select pg_advisory_lock(hashtextextended(:k, 0))"), key)
+        try:
+            yield
+        finally:
+            lock.execute(text("select pg_advisory_unlock(hashtextextended(:k, 0))"), key)
+
+
 def confirm(db: Session, p, kind: str, payload: dict) -> dict:
     """Applies one confirmed proposal with the caller's own permission. 403 without the permission the normal screen needs, 422 for a
     malformed payload, 409 when this action_id was already applied. Errors of the underlying service pass through unchanged."""
@@ -391,11 +411,16 @@ def confirm(db: Session, p, kind: str, payload: dict) -> dict:
         data = model.model_validate(payload or {})
     except ValidationError as e:
         raise HTTPException(422, "Invalid action: " + "; ".join(x["msg"] for x in e.errors()))
-    done = db.scalar(select(AuditLog.id).where(AuditLog.restaurant_id == p.restaurant_id, AuditLog.action == CONFIRM_ACTION,
-                                               AuditLog.entity_id == str(data.action_id)).limit(1))
-    if done:
-        raise HTTPException(409, "This change was already applied")
-    message = apply(db, p, data)  # each service commits its own work
-    audit.record(db, p, CONFIRM_ACTION, "ai_action", data.action_id, {"kind": kind})
-    db.commit()
+    with _action_lock(data.action_id):
+        done = db.scalar(select(AuditLog.id).where(AuditLog.restaurant_id == p.restaurant_id, AuditLog.action == CONFIRM_ACTION,
+                                                   AuditLog.entity_id == str(data.action_id)).limit(1))
+        if done:
+            raise HTTPException(409, "This change was already applied")
+        try:
+            message = apply(db, p, data)  # each service commits its own work
+        except ValidationError as e:  # a payload that passed the checks above but not the real input model's
+            db.rollback()
+            raise HTTPException(422, "Invalid action: " + "; ".join(x["msg"] for x in e.errors()))
+        audit.record(db, p, CONFIRM_ACTION, "ai_action", data.action_id, {"kind": kind})
+        db.commit()
     return {"status": "done", "message": message}

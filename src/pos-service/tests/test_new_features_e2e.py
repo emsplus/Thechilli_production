@@ -107,29 +107,16 @@ def test_effective_width_in_restaurant_and_me_and_the_setting_rules(shop):
 
 
 # ---------------------------------------------------------------- excise row on the bill
-def test_bill_with_an_alcohol_dish_prints_the_excise_row_and_totals_are_unchanged(shop):
+def test_without_the_gst_engine_an_alcohol_dish_has_no_excise_row_and_nothing_changes(shop):
+    """The excise row belongs to GST-engine bills: a plain bill neither taxes differently nor prints the row."""
     s = shop
-    assert s.bill["total"] == "799.00"                                            # 199 + 600, no GST engine, nothing added
+    assert s.bill["total"] == "799.00"                                            # 199 + 600, nothing added
     pdf = s.c.get(f"{API}/bills/{s.bill['id']}/receipt.pdf", headers=s.owner).content
-    assert b"Excise included in alcohol price" in pdf
+    assert b"Excise" not in pdf
     from app.core.tenancy import tenant_session
-    from app.models.core import Bill, Restaurant
+    from app.models.core import Bill
     from app.services import gst
     with tenant_session(_rid(s)) as db:
-        b, rest = db.get(Bill, uuid.UUID(s.bill["id"])), db.get(Restaurant, _rid(s))
-        rest.gst_config = {"state_code": "08", "state_tax_percent": "20", "state_tax_label": "VAT"}
-        rows = gst.state_tax_rows(db, b, rest)
-        db.rollback()
-    assert [(lbl, str(amt)) for lbl, amt in rows] == [("VAT 20% incl. on alcohol", "100.00")]   # 600 * 20 / 120
-
-
-def test_bill_without_an_alcohol_dish_has_no_excise_row(shop):
-    s = shop
-    from app.core.tenancy import tenant_session
-    from app.models.core import Bill, MenuItem
-    with tenant_session(_rid(s)) as db:
-        db.get(MenuItem, uuid.UUID(s.beer["id"])).gst_rate_code = None
-        from app.services import gst
         assert gst.state_tax_rows(db, db.get(Bill, uuid.UUID(s.bill["id"]))) == []
         db.rollback()
 
@@ -304,3 +291,51 @@ def test_same_bill_with_a_plain_gst_5_beer_costs_more(shop):
     print("GST5 BILL", {k: b.get(k) for k in ("total", "subtotal", "tax_amount")})
     lines = {l["description"]: l for l in b["lines"]}
     assert Decimal(str(lines["Beer"]["vat_amount"])) > 0 and Decimal(str(b["tax_amount"])) > Decimal(str(lines["Thali"]["vat_amount"]))
+
+
+# ---------------------------------------------------------------- assistant: hostile or repeated Confirms
+def _stock_confirm(s, item_id, **over):
+    payload = {"action_id": str(uuid.uuid4()), "idempotency_key": str(uuid.uuid4()), "item_id": item_id, "quantity": "1", "unit": "kg",
+               "kind": "adjustment", "reason": "test", **over}
+    return s.c.post(f"{API}/ai/actions/confirm", headers=s.owner, json={"kind": "stock_adjust", "payload": payload})
+
+
+def test_tampered_payloads_are_a_422_never_a_500(shop):
+    s = shop
+    it = _make_chicken(s)
+    cat = s.cat["id"]
+    def post(kind, payload): return s.c.post(f"{API}/ai/actions/confirm", headers=s.owner, json={"kind": kind, "payload": {"action_id": str(uuid.uuid4()), **payload}})
+    assert _stock_confirm(s, it["id"], quantity="NaN").status_code == 422
+    assert _stock_confirm(s, it["id"], quantity="1" * 40).status_code == 422
+    assert _stock_confirm(s, it["id"], unit="x" * 50).status_code == 422
+    assert post("menu_price", {"item_id": s.thali["id"], "price": "1.234"}).status_code == 422
+    assert post("menu_price", {"item_id": s.thali["id"], "price": "1234567890123"}).status_code == 422
+    assert post("menu_item_create", {"category_id": cat, "name": "X", "price": "10", "food_type": "fish"}).status_code == 422
+    assert post("menu_item_create", {"category_id": cat, "name": "X", "price": "-1"}).status_code == 422
+    assert Decimal_eq(_stock(s)["Chicken"]["balance"], 4200)                       # none of them wrote anything
+
+
+def test_replaying_the_same_idempotency_key_under_a_new_action_id_is_not_a_false_success(shop):
+    s = shop
+    it = _make_chicken(s)
+    key = str(uuid.uuid4())
+    assert _stock_confirm(s, it["id"], idempotency_key=key).status_code == 200
+    replay = _stock_confirm(s, it["id"], idempotency_key=key)                    # a fresh action_id, the same stock posting
+    assert replay.status_code == 409 and Decimal_eq(_stock(s)["Chicken"]["balance"], 5200)
+
+
+def test_two_confirms_of_one_recipe_at_the_same_time_write_once(shop):
+    """A double click: both requests carry the same action_id. Exactly one applies, the other is a 409; one recipe version exists."""
+    import threading
+    s = shop
+    _make_chicken(s)
+    (prop,) = _ask(s, "propose_recipe", {"menu_item_name": "Thali", "ingredients": [{"item_name": "Chicken", "quantity": "100", "unit": "g"}]})[0]["proposals"]
+    codes, gate = [], threading.Barrier(2)
+    def go():
+        gate.wait()
+        codes.append(s.c.post(f"{API}/ai/actions/confirm", headers=s.owner, json={"kind": prop["kind"], "payload": prop["payload"]}).status_code)
+    threads = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in threads]; [t.join() for t in threads]
+    assert sorted(codes) == [200, 409], codes
+    hist = s.c.get(f"{API}/recipes/{s.thali['id']}/history", headers=s.owner).json()
+    assert len(hist) == 1

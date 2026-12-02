@@ -45,6 +45,13 @@ def test_pick_exact_partial_ambiguous_missing():
         A.pick(rows, "salmon", "stock item")
 
 
+def test_partial_match_must_start_a_word():
+    rows = [_item("Boiled Egg"), _item("Mustard Oil")]
+    assert A.pick(rows, "oil", "stock item").name == "Mustard Oil"            # not "Boiled Egg", where oil sits inside a word
+    with pytest.raises(A.ActionError, match="no stock item"):
+        A.pick([_item("Boiled Egg")], "oil", "stock item")
+
+
 # ---------------------------------------------------------------- stock
 def test_add_stock_proposal_converts_units_and_shows_the_balance():
     chicken = _item("Chicken")
@@ -136,6 +143,8 @@ def _payload(kind="menu_sold_out", **extra): return {"action_id": str(uuid.uuid4
 
 @pytest.fixture
 def applied(monkeypatch):
+    import contextlib
+    monkeypatch.setattr(A, "_action_lock", lambda _id: contextlib.nullcontext())   # the advisory lock needs a real database
     calls = []
     monkeypatch.setattr(A.audit, "record", lambda *a, **k: calls.append(a))
     monkeypatch.setitem(A.KINDS, "menu_sold_out", (A.KINDS["menu_sold_out"][0], A.KINDS["menu_sold_out"][1], lambda db, p, d: calls.append(("apply", d)) or "ok"))

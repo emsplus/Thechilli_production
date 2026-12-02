@@ -35,7 +35,11 @@ export function GstSettingsCard({ canEdit, gstin }: { canEdit: boolean; gstin: s
   const set = (patch: Partial<NonNullable<GstSettings["config"]>>) => setS((x) => ({ ...x, config: { ...x.config, ...patch } }));
   const guess = gstin.replace(/[\s-]/g, "").slice(0, 2);
 
+
+  const excise = cfg.state_tax_percent == null ? "" : String(cfg.state_tax_percent).trim();
+  const exciseOk = excise === "" || (/^\d{1,3}(\.\d{1,2})?$/.test(excise) && Number(excise) <= 100);
   async function save() {
+    if (on && !exciseOk) { setErr("Fix the excise percentage first."); return; }
     setErr(null);
     if (on && !(cfg.state_code ?? guess)) { setErr(t("needState")); return; }
     setBusy(true);
@@ -67,6 +71,7 @@ export function GstSettingsCard({ canEdit, gstin }: { canEdit: boolean; gstin: s
               {GST_STATE_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.code} {o.name}</option>)}
           </Select>
           <Input label="State excise on alcohol (%)" inputMode="decimal" disabled={!canEdit} placeholder="e.g. 20" value={cfg.state_tax_percent == null ? "" : String(cfg.state_tax_percent)}
+            error={exciseOk ? undefined : "Enter a percentage from 0 to 100, up to 2 decimals"}
             onChange={(e) => set({ state_tax_percent: e.target.value.trim() === "" ? null : e.target.value.trim() })}
             hint="Dishes with GST rate set to State excise (alcohol) carry no GST. The bill shows this amount as already included in their price. Take the rate from your accountant or state excise office; leave empty to only print that it is included." />
           <Input label="Name on the bill" disabled={!canEdit} placeholder="Excise" maxLength={20} value={cfg.state_tax_label ?? ""} onChange={(e) => set({ state_tax_label: e.target.value })} />

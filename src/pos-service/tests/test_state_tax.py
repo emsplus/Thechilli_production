@@ -17,8 +17,8 @@ class _Db:
     def get(self, model, key): return self.rest
 
 
-def _bill(lines): return NS(restaurant_id="r1", lines=lines)
-def _line(item_id, total, gross=None): return NS(item_id=item_id, line_total=D(total), gross_amount=None if gross is None else D(gross))
+def _bill(lines, mode="gst_engine"): return NS(restaurant_id="r1", lines=lines, tax_mode=mode)
+def _line(item_id, total, gross=None, code="none"): return NS(item_id=item_id, line_total=D(total), gross_amount=None if gross is None else D(gross), tax_code=code)
 
 
 def _cfg(pct=None, label="Excise"):
@@ -57,3 +57,20 @@ def test_label_is_the_restaurants_own():
 def test_rate_must_be_between_0_and_100():
     with pytest.raises(ValueError):
         gst.GstConfig.model_validate(_cfg("101"))
+
+
+def test_no_row_on_a_bill_that_was_not_issued_by_the_gst_engine():
+    db = _Db([NS(id="beer", gst_rate_code="state_tax")], NS(gst_config=_cfg("20")))
+    assert gst.state_tax_rows(db, _bill([_line("beer", "600.00")], mode="off")) == []
+
+
+def test_a_bill_made_before_the_dish_was_marked_as_alcohol_shows_no_row():
+    """The line was issued with GST (stored tax_code gst_5); marking the dish as alcohol later must not change that old invoice."""
+    db = _Db([NS(id="beer", gst_rate_code="state_tax")], NS(gst_config=_cfg("20")))
+    assert gst.state_tax_rows(db, _bill([_line("beer", "600.00", code="gst_5")])) == []
+
+
+def test_only_the_no_tax_alcohol_lines_are_counted():
+    db = _Db([NS(id="beer", gst_rate_code="state_tax")], NS(gst_config=_cfg("20")))
+    rows = gst.state_tax_rows(db, _bill([_line("beer", "600.00"), _line("beer", "600.00", code="gst_5")]))
+    assert rows == [("Excise 20% incl. on alcohol", D("100.00"))]

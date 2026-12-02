@@ -65,3 +65,77 @@ describe("runUsbHub", () => {
     expect(t.writes).toHaveLength(0);
   });
 });
+
+describe("hub loop safety", () => {
+  const cfg = { server: "https://api.x.in", token: "tok", hubId: "h1" };
+  const sleepSpy = () => { const calls: number[] = []; return { calls, sleep: async (ms: number) => { calls.push(ms); } }; };
+  const job = (id: string, payload = "A") => ({ id, attempts: 0, printer: { connection: "system", system_name: "x" }, payload_b64: btoa(payload) });
+
+  function run(replies: Response[], transport: UsbTransport, extra: Partial<Parameters<typeof runUsbHub>[0]> = {}, resultStatus = 204) {
+    const ac = new AbortController(); let polls = 0; const urls: string[] = [];
+    const fetchImpl = vi.fn(async (url: string) => {
+      urls.push(url);
+      if (url.endsWith("/heartbeat")) return json({ printers: [] });
+      if (url.includes("/jobs?")) { const r = replies[polls++]; if (!r) { ac.abort(); return json({ jobs: [] }); } return r; }
+      return new Response(null, { status: resultStatus });
+    }) as unknown as typeof fetch;
+    const events: HubEvent[] = [];
+    return { go: () => runUsbHub({ cfg, transport, fetchImpl, onEvent: (e) => events.push(e), ...extra }, ac.signal), events, urls };
+  }
+
+  it("polls for 15 s and beats every 15 s, inside the server's 45 s offline limit", async () => {
+    const t: UsbTransport = { name: "P", write: async () => undefined };
+    const r = run([json({ jobs: [] })], t, { sleep: async () => undefined });
+    await r.go();
+    expect(r.urls.find((u) => u.includes("/jobs?"))).toMatch(/wait=15$/);
+  });
+
+  it("a printer that fails to write stops the hub (no blind repeats of a half-written slip) and reports the job as failed", async () => {
+    const t: UsbTransport = { name: "P", write: async () => { throw new Error("transfer stall"); } };
+    const r = run([json({ jobs: [job("j1"), job("j2")] }), json({ jobs: [job("j3")] })], t, { sleep: async () => undefined });
+    await r.go();
+    expect(r.events.filter((e) => e.kind === "failed")).toHaveLength(1);       // j2 and j3 are left to the server
+    expect(r.events.at(-1)).toEqual({ kind: "stopped", reason: expect.stringContaining("transfer stall") });
+  });
+
+  it("an unpaired hub (401) reports stopped/unpaired", async () => {
+    const t: UsbTransport = { name: "P", write: async () => undefined };
+    const r = run([new Response("no", { status: 401 })], t);
+    await r.go();
+    expect(r.events.at(-1)).toEqual({ kind: "stopped", reason: "unpaired" });
+  });
+
+  it("when the result cannot be posted the slip is still remembered and the loop backs off instead of spinning", async () => {
+    const written: string[] = [];
+    const t: UsbTransport = { name: "P", write: async (b) => { written.push(String.fromCharCode(...b)); } };
+    const seen = new Set<string>(); const sp = sleepSpy();
+    const same = job("j9", "Z");
+    const r = run([json({ jobs: [same] }), json({ jobs: [same] }), json({ jobs: [same] })], t, { seen, sleep: sp.sleep }, 500);
+    await r.go();
+    expect(written).toEqual(["Z"]);                                            // printed once although the server kept asking
+    expect(seen.has("j9")).toBe(true);
+    expect(sp.calls.length).toBeGreaterThanOrEqual(2);
+    expect(sp.calls[1]).toBeGreaterThan(sp.calls[0]);                          // the wait grows (1 s, 2 s, ...)
+  });
+
+  it("a job already in the persisted set is not printed again after a reload", async () => {
+    const written: string[] = []; const t: UsbTransport = { name: "P", write: async (b) => { written.push(String.fromCharCode(...b)); } };
+    const r = run([json({ jobs: [job("old")] })], t, { seen: new Set(["old"]), sleep: async () => undefined });
+    await r.go();
+    expect(written).toEqual([]);
+  });
+});
+
+describe("persistedSeen", () => {
+  it("survives a new instance (a reload) and keeps only the newest ids", async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    const { persistedSeen } = await import("./store");
+    const a = persistedSeen();
+    for (let i = 0; i < 305; i++) a.add(`job-${i}`);
+    const b = persistedSeen();                                                 // as after a page reload
+    expect(b.has("job-304")).toBe(true);
+    expect(b.has("job-0")).toBe(false);                                        // older than the newest 300
+    vi.unstubAllGlobals();
+  });
+});

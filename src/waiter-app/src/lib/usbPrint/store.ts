@@ -9,3 +9,15 @@ export function loadHub(): HubConfig | null {
 }
 export function saveHub(c: HubConfig): void { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
 export function clearHub(): void { try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ } }
+
+const SEEN_KEY = "pos.usbHub.printed";
+const SEEN_MAX = 300;
+/** Printed job ids, kept in localStorage (newest 300) so a reload, a Stop / Start or a killed tab never prints a requeued slip twice. */
+export function persistedSeen(): { has(id: string): boolean; add(id: string): void } {
+  const read = (): string[] => { try { const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
+  let ids = new Set(read());
+  return {
+    has: (id) => ids.has(id) || (ids = new Set([...ids, ...read()])).has(id),
+    add: (id) => { ids.add(id); const keep = [...ids].slice(-SEEN_MAX); ids = new Set(keep); try { localStorage.setItem(SEEN_KEY, JSON.stringify(keep)); } catch { /* storage unavailable: still remembered for this session */ } },
+  };
+}

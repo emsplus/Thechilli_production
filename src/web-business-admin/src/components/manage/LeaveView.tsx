@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, Plus, X } from "lucide-react";
 import { Badge, Button, Dialog, Input, Notice, Select, Skeleton, Textarea } from "@chilli/ui";
 import { Card, EmptyState, Tabs, TabsContent, TabsList, TabsTrigger, toast } from "@/components/ui";
@@ -137,8 +137,12 @@ function TeamRequests() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
-    try { setRows(await extras.leaveRequests(status === "all" ? {} : { status })); setError(null); } catch (e) { setError(msg(e, "Could not load requests.")); }
+    const mine = ++seq.current;
+    setRows(null);                                     // never show the old filter's rows under the new label
+    try { const r = await extras.leaveRequests(status === "all" ? {} : { status }); if (mine === seq.current) { setRows(r); setError(null); } }
+    catch (e) { if (mine === seq.current) setError(msg(e, "Could not load requests.")); }
   }, [status]);
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 

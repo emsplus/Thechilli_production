@@ -407,9 +407,11 @@ def preview_extras(inv: tax.Invoice) -> dict:
 
 def state_tax_rows(db, bill, restaurant=None) -> list[tuple[str, Decimal]]:
     """Information rows for the printed bill: the excise included in the price of its alcohol dishes. [] when the bill has no
-    such dish. Reads the bill's lines and their menu items only; never touches totals, GST or stored tax figures."""
+    such dish. Only for a bill that was issued by the GST engine, and only for lines that were issued without GST (stored tax_code
+    "none"): a bill made before the dish was marked as alcohol keeps showing GST and no excise row, whatever the menu says now. Reads
+    the bill's lines and their menu items only; never touches totals, GST or stored tax figures."""
     from app.models.core import MenuItem, Restaurant
-    if db is None:
+    if db is None or getattr(bill, "tax_mode", None) != MODE_ON:
         return []
     ids = {l.item_id for l in bill.lines if getattr(l, "item_id", None)}
     if not ids:
@@ -421,9 +423,11 @@ def state_tax_rows(db, bill, restaurant=None) -> list[tuple[str, Decimal]]:
     cfg = GstConfig.model_validate(rest.gst_config) if rest is not None and rest.gst_config else None
     pct = cfg.state_tax_percent if cfg else None
     label = cfg.state_tax_label if cfg else "Excise"
+    if not any(getattr(l, "item_id", None) in tax_ids and getattr(l, "tax_code", None) == "none" for l in bill.lines):
+        return []
     if pct is None:
         return [(f"{label} included in alcohol price", Decimal("0"))]  # rate not configured: say it is included, no amount
     base = sum((l.gross_amount if getattr(l, "gross_amount", None) is not None else l.line_total
-                for l in bill.lines if getattr(l, "item_id", None) in tax_ids), Decimal("0"))
+                for l in bill.lines if getattr(l, "item_id", None) in tax_ids and getattr(l, "tax_code", None) == "none"), Decimal("0"))
     part = (base * pct / (Decimal(100) + pct)).quantize(PAISA, ROUND_HALF_UP)
     return [(f"{label} {pct.normalize():f}% incl. on alcohol", part)]

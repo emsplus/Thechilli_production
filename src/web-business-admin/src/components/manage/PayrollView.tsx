@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BadgeIndianRupee, Check, Plus, Save, Trash2, Wallet } from "lucide-react";
 import { Badge, Button, Dialog, Input, Notice, Select, Skeleton } from "@chilli/ui";
 import { Card, EmptyState, Tabs, TabsContent, TabsList, TabsTrigger, toast } from "@/components/ui";
@@ -147,9 +147,12 @@ function Salaries() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.staff().then((s) => { setStaff(s.filter((x) => x.is_active)); setError(null); }).catch((e) => setError(msg(e, "Could not load staff."))); }, []);
 
+  const openSeq = useRef(0);
   async function open(s: StaffMember) {
+    const mine = ++openSeq.current;
     setSel(s); setHist(null); setGross("");
-    try { setHist(await extras.salaryHistory(s.id)); } catch (e) { toast.error(msg(e, "Could not load the salary history.")); setHist([]); }
+    try { const h = await extras.salaryHistory(s.id); if (mine === openSeq.current) setHist(h); }
+    catch (e) { if (mine === openSeq.current) { toast.error(msg(e, "Could not load the salary history.")); setHist([]); } }
   }
   const grossOk = /^\d{1,8}(\.\d{1,2})?$/.test(gross.trim()) && Number(gross) > 0;
   async function save() {
@@ -207,6 +210,9 @@ function Deductions() {
   const codes = (rules ?? []).map((r) => slug(r.code || r.label));
   const dup = new Set(codes).size !== codes.length;
   const valid = !!rules && rules.every(rowOk) && !dup;
+  const why = !rules ? null : rules.some((r) => r.label.trim() !== "" && slug(r.code || r.label) === "") ? "A name must contain at least one letter."
+    : rules.some((r) => r.kind === "percent" && Number(r.value) > 100) ? "A percentage cannot be more than 100."
+    : rules.some((r) => r.label.trim() === "" || r.value.trim() === "") ? "Every rule needs a name and a value." : null;
   async function save() {
     if (!rules || !valid || busy) return;
     setBusy(true);
@@ -238,7 +244,8 @@ function Deductions() {
           ))}
         </ul>
       )}
-      {dup && <Notice tone="danger" className="mt-3">Two rules have the same name.</Notice>}
+      {dup && <Notice tone="danger" className="mt-3">Two rules have names that are too alike (they would get the same short id). Rename one.</Notice>}
+      {!dup && why && <p className="mt-3 text-sm text-fg-muted" role="status">{why}</p>}
       {rules && (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button type="button" iconStart={<Plus />} disabled={rules.length >= 10} onClick={() => setRules([...rules, { ...BLANK }])}>Add a deduction</Button>

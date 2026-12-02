@@ -29,13 +29,19 @@ async function open(d: UsbDevice): Promise<UsbTransport> {
   if (!iface.claimed) await d.claimInterface(iface.interfaceNumber);
   if (alt.alternateSetting !== 0) await d.selectAlternateInterface(iface.interfaceNumber, alt.alternateSetting);
   const name = [d.manufacturerName, d.productName].filter(Boolean).join(" ").trim() || "USB printer";
+  let queue: Promise<unknown> = Promise.resolve();   // one write at a time: a test slip tapped mid-KOT must not interleave its bytes
+  const writeNow = async (bytes: Uint8Array) => {
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const r = await d.transferOut(ep, bytes.slice(i, i + CHUNK));
+      if (r.status !== "ok") throw new Error(`transfer ${r.status}`);
+    }
+  };
   return {
     name,
-    async write(bytes) {
-      for (let i = 0; i < bytes.length; i += CHUNK) {
-        const r = await d.transferOut(ep, bytes.slice(i, i + CHUNK));
-        if (r.status !== "ok") throw new Error(`transfer ${r.status}`);
-      }
+    write(bytes) {
+      const run = queue.then(() => writeNow(bytes));
+      queue = run.catch(() => undefined);            // a failed write does not block the next one
+      return run;
     },
   };
 }
@@ -53,4 +59,11 @@ export async function knownUsbPrinter(): Promise<UsbTransport | null> {
   if (!u) return null;
   for (const d of await u.getDevices()) { try { return await open(d); } catch { /* try the next one */ } }
   return null;
+}
+
+/** Calls `cb` when a USB device is unplugged (the printer): the hub then stops instead of failing every slip. Returns the unsubscribe. */
+export function onUsbDisconnect(cb: () => void): () => void {
+  const u = usb() as unknown as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void } | null;
+  u?.addEventListener?.("disconnect", cb);
+  return () => u?.removeEventListener?.("disconnect", cb);
 }

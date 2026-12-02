@@ -18,6 +18,7 @@ function Proposal({ p }: { p: AiProposal }) {
       const r = await api.confirmAiAction(p.kind, p.payload);
       setSt({ s: "done", message: r.message }); toast.success(r.message);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) { setSt({ s: "done", message: "Already applied" }); return; }   // a second tab or click got there first
       const message = e instanceof ApiError ? e.message : "Could not save this change. Check your connection and try again.";
       setSt({ s: "error", message });
     }
