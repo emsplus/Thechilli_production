@@ -31,6 +31,11 @@ def daily_sales(from_date: date, to_date: date, c: r.Ctx = Depends(report_ctx), 
     return r.to_json(r.daily_sales(c, from_date, to_date))
 
 
+@router.get("/hourly-sales", dependencies=[reports_module])
+def hourly_sales(from_date: date, to_date: date, c: r.Ctx = Depends(report_ctx), _: Principal = Depends(require_perm(P.REPORTS_VIEW))):
+    return r.to_json(r.hourly_sales(c, from_date, to_date))
+
+
 @router.get("/item-sales", dependencies=[reports_module])
 def item_sales(from_date: date, to_date: date, limit: int = 20, c: r.Ctx = Depends(report_ctx), _: Principal = Depends(require_perm(P.REPORTS_VIEW))):
     return r.to_json(r.item_sales(c, from_date, to_date, limit))

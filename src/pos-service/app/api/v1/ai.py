@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.models.core import Conversation, Kot, MenuVariant, Order, OrderType, Restaurant, VoiceAlias, VoiceCommit
 from app.schemas.common import ORM, OrderIn, OrderLineIn
-from app.services import ai as svc, ai_providers, audit, orders as order_svc, outlets, voice_order as voice
+from app.services import ai as svc, ai_actions, ai_providers, audit, orders as order_svc, outlets, voice_order as voice
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_feature("ai"))])
 
@@ -27,6 +27,7 @@ class ChatOut(BaseModel):
     answer: str
     tools_used: list[dict]
     attachments: list[dict] = []  # [{kind, title, from, to, filename, url}]: PDFs the assistant prepared; url = relative API path
+    proposals: list[dict] = []  # [{kind, summary, payload}]: changes the assistant PREPARED; nothing is saved until POST /ai/actions/confirm
 
 
 class MessageOut(ORM):
@@ -54,7 +55,20 @@ class ConversationDetail(ConversationOut):
 @router.post("/chat", response_model=ChatOut)
 def chat(data: ChatIn, p: Principal = Depends(require_perm(P.AI_USE)), db: Session = Depends(get_db), llm: svc.LLM = Depends(svc.get_llm)):
     conv, answer, calls = svc.chat(db, p, llm, data.message, data.conversation_id)
-    return ChatOut(conversation_id=conv.id, answer=answer, tools_used=calls, attachments=svc.attachments_of(calls))
+    return ChatOut(conversation_id=conv.id, answer=answer, tools_used=calls, attachments=svc.attachments_of(calls),
+                   proposals=ai_actions.proposals_of(calls))
+
+
+class ActionConfirmIn(BaseModel):
+    kind: str = Field(max_length=40)
+    payload: dict
+
+
+@router.post("/actions/confirm")
+def confirm_action(data: ActionConfirmIn, p: Principal = Depends(require_perm(P.AI_USE)), db: Session = Depends(get_db)):
+    """The user pressed Confirm on a proposal the assistant made: applies it with the caller's own permission for that change
+    (inventory.manage, menu.manage or menu.sold_out) and an action_id that makes a repeat a 409. -> {status: "done", message}."""
+    return ai_actions.confirm(db, p, data.kind, data.payload)
 
 
 @router.get("/conversations", response_model=list[ConversationOut])

@@ -50,6 +50,23 @@ export interface TableStatus {
     bill_requested_at?: string | null; bill_id?: string | null; opened_at?: string | null; token_number?: number | null }[];
 }
 
+// ---------------------------------------------------------------- leave and payroll (pos-service docs/LEAVES.md, docs/PAYROLL.md)
+export interface LeaveType { id: string; name: string; paid: boolean; annual_quota: number | null; is_active: boolean }
+export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
+export interface LeaveRequest {
+  id: string; user_id: string; user_name: string; leave_type_id: string; leave_type_name: string; start_date: string; end_date: string;
+  days: number; reason: string; status: LeaveStatus | string; decided_at: string | null; decision_note: string | null; created_at: string;
+}
+export interface LeaveBalance { leave_type_id: string; leave_type_name: string; paid: boolean; year: number; total: number; used: number; available: number }
+/** One deduction rule (owner-entered, from their accountant): a percentage (optionally of a capped wage) or a fixed amount; `max_gross` = eligibility limit. */
+export interface DeductionRule { code: string; label: string; kind: "percent" | "fixed"; value: string; base_cap: string | null; max_gross: string | null }
+export interface Salary { id: string; user_id: string; effective_from: string; monthly_gross: string; created_at: string }
+export interface Payslip {
+  id: string; user_id: string; user_name: string; year: number; month: number; monthly_gross: string; basis_days: number; lop_days: string;
+  lop_amount: string; deductions?: { code: string; label: string; amount: string }[]; deductions_total?: string; net_pay: string; status: "draft" | "finalized" | "paid" | string; notes: string | null; generated_at: string;
+  finalized_at: string | null; paid_at: string | null; paid_reference: string | null;
+}
+
 // ---------------------------------------------------------------- attendance
 export interface AttendanceRecord {
   id: string; outlet_id: string; user_id: string; user_name: string; client_uuid: string | null;
@@ -113,6 +130,29 @@ export const extras = {
   remindReservation: (id: string) => post<{ reservation: Reservation; outbox: { status: string } }>(`/reservations/${id}/remind`, { channel: "whatsapp" }),
   comms: () => request<CommsSettings>("/restaurant/communications"),
   tableStatus: () => request<TableStatus[]>("/tables/status"),
+  // leave
+  leaveTypes: (includeInactive = false) => request<LeaveType[]>(`/leaves/types${includeInactive ? "?include_inactive=true" : ""}`),
+  createLeaveType: (b: { name: string; paid: boolean; annual_quota: number | null }) => post<LeaveType>("/leaves/types", b),
+  updateLeaveType: (id: string, b: Partial<{ name: string; paid: boolean; annual_quota: number | null; is_active: boolean }>) => patch<LeaveType>(`/leaves/types/${id}`, b),
+  applyLeave: (b: { leave_type_id: string; start_date: string; end_date: string; reason: string; user_id?: string }) => post<LeaveRequest>("/leaves/requests", b),
+  myLeaves: (status?: string) => request<LeaveRequest[]>(`/leaves/requests/mine${q({ status })}`),
+  leaveRequests: (f: { status?: string; user_id?: string } = {}) => request<LeaveRequest[]>(`/leaves/requests${q(f)}`),
+  approveLeave: (id: string, note?: string) => post<LeaveRequest>(`/leaves/requests/${id}/approve`, { note: note || null }),
+  rejectLeave: (id: string, note?: string) => post<LeaveRequest>(`/leaves/requests/${id}/reject`, { note: note || null }),
+  cancelLeave: (id: string, note?: string) => post<LeaveRequest>(`/leaves/requests/${id}/cancel`, { note: note || null }),
+  myLeaveBalance: (year?: number) => request<LeaveBalance[]>(`/leaves/balance/mine${q({ year })}`),
+  leaveBalanceOf: (userId: string, year?: number) => request<LeaveBalance[]>(`/leaves/balance/${userId}${q({ year })}`),
+  // payroll (owner: payroll.manage; everyone: their own payslips)
+  payrollSettings: () => request<{ deductions: DeductionRule[] }>("/payroll/settings"),
+  savePayrollSettings: (deductions: DeductionRule[]) => put<{ deductions: DeductionRule[] }>("/payroll/settings", { deductions }),
+  setSalary: (userId: string, b: { monthly_gross: string; effective_from: string }) => post<Salary>(`/payroll/salaries/${userId}`, b),
+  salaryHistory: (userId: string) => request<Salary[]>(`/payroll/salaries/${userId}`),
+  generatePayslip: (b: { user_id: string; year: number; month: number }) => post<Payslip>("/payroll/payslips/generate", b),
+  generatePayslipsForMonth: (b: { year: number; month: number }) => post<{ created: { user_id: string; payslip_id: string }[]; skipped: { user_id: string; reason: string }[] }>("/payroll/payslips/generate-month", b),
+  myPayslips: (year?: number) => request<Payslip[]>(`/payroll/payslips/mine${q({ year })}`),
+  payslips: (f: { user_id?: string; year?: number; month?: number } = {}) => request<Payslip[]>(`/payroll/payslips${q(f)}`),
+  finalizePayslip: (id: string) => post<Payslip>(`/payroll/payslips/${id}/finalize`),
+  markPayslipPaid: (id: string, reference?: string) => post<Payslip>(`/payroll/payslips/${id}/mark-paid`, { reference: reference || null }),
   // attendance
   clockIn: (b: { client_uuid?: string; device?: string; at?: string } = {}) => post<AttendanceRecord>("/attendance/clock-in", b),
   clockOut: (b: { client_uuid?: string; device?: string; at?: string } = {}) => post<AttendanceRecord>("/attendance/clock-out", b),

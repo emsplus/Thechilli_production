@@ -234,7 +234,7 @@ html[data-effects="reduced"] .fx-only { display: none !important; }
 @media print {
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; left: 0; top: 0; width: 80mm; }
+  .print-area { position: absolute; left: 0; top: 0; width: var(--slip-w, 80mm); }
 }
 
 /* ---- App shell layout (driven by html[data-sidebar=collapsed], set pre-paint) ---- */

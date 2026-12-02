@@ -14,6 +14,7 @@ import { useLocale } from "@/lib/i18n";
 import { EmptyReportIllustration } from "@/components/illustrations";
 import { ColumnChart, HorizontalBars, StackedBar, num, type ColumnDatum } from "@/components/charts";
 import { CategorySalesCard } from "./_components/CategorySalesCard";
+import { HourlySalesCard } from "./_components/HourlySalesCard";
 import { CustomersTab, FoodCostTab, PnlTab, StaffTab } from "./_components/InsightTabs";
 import { LeakageTab } from "./_components/LeakageTab";
 import { PdfButton } from "./_components/PdfButton";
@@ -300,6 +301,8 @@ export default function ReportsPage() {
           <MisReports from={from} to={to} outletId={outletId} tick={tick} onUnpaid={setPayUnpaid} onVoided={setPayVoided} hideVoidedTile={cancelled.hidePaymentsTile} />
 
           <CategorySalesCard from={from} to={to} tick={tick} />
+
+          <HourlySalesCard from={from} to={to} tick={tick} />
 
           <Card padded={false}>
             <Tabs value={tab} onValueChange={setTab}>

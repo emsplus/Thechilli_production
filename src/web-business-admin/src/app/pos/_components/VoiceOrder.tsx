@@ -22,9 +22,10 @@ import { directDecision, directOn, rateOk } from "@/lib/voiceDirect";
 import { normalizeModifiers } from "@/lib/voiceModifiers";
 import { gapDecision, MicGuard, type Utterance } from "@/lib/micGuard";
 import { detectorOn, WakeDetector, type Detection } from "@/lib/wakeDetector";
+import { useNonVegOnly } from "@/lib/nonVegOnly";
 import { useVegOnly } from "@/lib/vegOnly";
 import { dishLessonAliases, dishLessons, learnDish, onDishLessons, touchDish } from "@/lib/dishLearn";
-import { isVegOnlyMatch } from "@/lib/menuAdmin";
+import { isNonVegOnlyMatch, isVegOnlyMatch } from "@/lib/menuAdmin";
 import { MicDebug } from "./MicDebug";
 import { VoiceSettings } from "./VoiceSettings";
 import { apiRequest } from "@/lib/api";
@@ -369,7 +370,17 @@ export function VoiceOrderButton({ online, disabled, items, cats, tables, custom
   // the same rule as MenuPanel: only when the menu has both kinds). Category and search are browsing aids, not rules.
   const [vegOnly] = useVegOnly();
   const canVeg = useMemo(() => items.some(isVegOnlyMatch) && !items.every(isVegOnlyMatch), [items]);
-  const vegHidden = (id: string) => { if (!vegOnly || !canVeg) return false; const it = items.find((i) => i.id === id); return !!it && !isVegOnlyMatch(it); };
+  const [nonVegOnly] = useNonVegOnly();
+  const canNonVeg = useMemo(() => items.some(isNonVegOnlyMatch) && !items.every(isNonVegOnlyMatch), [items]);
+  /** Which diet filter (Veg only / Non-veg only) keeps this dish off the counter menu, or null. */
+  const dietVeto = (id: string): "veg" | "nonveg" | null => {
+    const it = items.find((i) => i.id === id);
+    if (!it) return null;
+    if (vegOnly && canVeg && !isVegOnlyMatch(it)) return "veg";
+    if (nonVegOnly && canNonVeg && !isNonVegOnlyMatch(it)) return "nonveg";
+    return null;
+  };
+  const vegHidden = (id: string) => dietVeto(id) !== null;
   const aliasOf = useMemo(() => new Map((aliases ?? []).map((a) => [a.phrase.trim().toLowerCase(), a.menu_item_id])), [aliases]);
   function mergeLines(lines: DraftLine[]): DraftLine[] {
     const keysOf = new Map<string, string[]>();
@@ -861,10 +872,10 @@ export function VoiceOrderButton({ online, disabled, items, cats, tables, custom
     if (vetoed.length) {
       // Veg only is on: never added silently; "Add anyway" adds it once (the filter stays on)
       const veto = d.lines.filter((l) => vegHidden(l.itemId));
-      toast.warning(`${vetoed.map((x) => x.name).join(", ")} ${vetoed.length === 1 ? "is" : "are"} non-veg and Veg only is on`, { duration: 10_000,
+      toast.warning(`${vetoed.map((x) => x.name).join(", ")} ${vetoed.length === 1 ? "is" : "are"} ${nonVegOnly ? "not non-veg and Non-veg only" : "non-veg and Veg only"} is on`, { duration: 10_000,
         action: { label: "Add anyway", onClick: () => void Promise.resolve(onApply({ customer: null, type: null, tableId: null, bill,
           lines: veto.flatMap((l) => { const item = byId.get(l.itemId); return item ? [{ item, variantId: lineSize(item, l.variantId, l.defaulted).variantId, qty: l.qty, note: l.note }] : []; }) })) } });
-      micLog("event", `direct: not added (Veg only): ${vetoed.map((x) => x.name).join(", ")}`);
+      micLog("event", `direct: not added (diet filter): ${vetoed.map((x) => x.name).join(", ")}`);
     }
     if (!lines.length) { micLog("event", "direct: ignored (sold out or Veg only)"); return null; }
     directTimes.current = [...directTimes.current.filter((t) => now - t < 2000), now];
@@ -1289,14 +1300,14 @@ export function VoiceOrderButton({ online, disabled, items, cats, tables, custom
   const soldOutId = (id: string) => { const it = byId.get(id); return !!it && !!isSoldOut?.(it); };
   /** A line voice must not add: sold out, or hidden by Veg only (until "Add anyway"). */
   const lineOut = (l: { itemId: string; anyway?: boolean }) => soldOutId(l.itemId) || (vegHidden(l.itemId) && !l.anyway);
-  const withVeto = <L extends { itemId: string; anyway?: boolean }>(ls: L[]) => ls.map((l) => (vegHidden(l.itemId) && !l.anyway ? { ...l, veto: "veg" as const } : l));
+  const withVeto = <L extends { itemId: string; anyway?: boolean }>(ls: L[]) => ls.map((l) => (vegHidden(l.itemId) && !l.anyway ? { ...l, veto: dietVeto(l.itemId)! } : l));
   /** The sheet as "done" sees it (voiceSheet.ts doneVerdict): what is still to choose, where the dishes would go. */
   const doneState = (d: Draft): DoneState => {
     const tgt = targetOf(d);
     const wantsTable = d.useType && (d.type === "indoor" || d.type === "outdoor");
     const busy = !tgt.bill?.placed && d.useType && d.useTable ? busyOf(d.tableId) : null;
     return {
-      lines: d.lines.map((l) => ({ ask: l.ask, heard: l.heard, itemId: l.itemId, qty: l.qty, issues: l.issues, ...(vegHidden(l.itemId) && !l.anyway ? { veto: "veg" as const } : {}) })),
+      lines: d.lines.map((l) => ({ ask: l.ask, heard: l.heard, itemId: l.itemId, qty: l.qty, issues: l.issues, ...(vegHidden(l.itemId) && !l.anyway ? { veto: dietVeto(l.itemId)! } : {}) })),
       unmatched: d.unmatched.map((u) => u.text),
       tableAmbiguous: !tgt.bill?.placed && wantsTable && !d.tableId && d.tableChoices.length > 1 ? d.tableLabel ?? "table" : null,
       busyTable: busy && !d.tableMode ? d.tableLabel ?? "" : null,
@@ -1859,7 +1870,7 @@ export function VoiceOrderButton({ online, disabled, items, cats, tables, custom
                       {out && <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-danger-fg"><Ban aria-hidden className="size-3.5" />{item.name} is sold out today: choose another dish or drop it.</p>}
                       {vegOut && (
                         <div data-testid="voice-veg-veto" className="mt-1.5 flex flex-wrap items-center gap-2">
-                          <p className="flex items-center gap-1.5 text-xs font-semibold text-warning-fg"><TriangleAlert aria-hidden className="size-3.5" />{item.name} is non-veg and Veg only is on.</p>
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-warning-fg"><TriangleAlert aria-hidden className="size-3.5" />{item.name} {dietVeto(item.id) === "nonveg" ? "is not non-veg and Non-veg only is on." : "is non-veg and Veg only is on."}</p>
                           <Button size="sm" variant="secondary" onClick={() => patchLine(l.key, (x) => ({ ...x, anyway: true }))}>Add anyway</Button>
                         </div>
                       )}

@@ -18,6 +18,8 @@ import { pwSchema } from "@/lib/passwords";
 import { hasPerm, isUnsupported, loadRoles } from "@/lib/roles";
 import { RolesPanel } from "./RolesPanel";
 import { AttendanceView } from "@/components/manage/AttendanceView";
+import { LeaveView } from "@/components/manage/LeaveView";
+import { PayrollView } from "@/components/manage/PayrollView";
 import { useMsg } from "@/lib/i18n";
 import { AUTH_MSG } from "@/components/auth/messages";
 import { fieldError } from "@/components/auth/validation";
@@ -58,18 +60,20 @@ function RolePills({ value, onChange, allowed }: { value: Role | null; onChange:
   );
 }
 
-/** Staff: people, roles & permissions, and attendance (new, inside Staff like the original's single Staff section). */
+type StaffView = "people" | "roles" | "attendance" | "leave" | "payroll";
+
+/** Staff: people, roles & permissions, attendance, leave and payroll (new, inside Staff like the original's single Staff section). */
 export function StaffTab({ view: v, onView }: { view?: string; onView?: (v: string) => void } = {}) {
   const { me } = useManage();
   const t = useMsg(STAFF_MSG);
-  const [own, setOwn] = useState<"people" | "roles" | "attendance">("people");
-  const view = v === "roles" || v === "attendance" ? v : onView ? "people" : own;
-  const setView = (x: "people" | "roles" | "attendance") => (onView ? onView(x) : setOwn(x));
+  const [own, setOwn] = useState<StaffView>("people");
+  const view: StaffView = v === "roles" || v === "attendance" || v === "leave" || v === "payroll" ? v : onView ? "people" : own;
+  const setView = (x: StaffView) => (onView ? onView(x) : setOwn(x));
   const canRoles = hasPerm(me, "roles.manage", me.role === "owner");
   return (
     <div className="space-y-5">
-      <PillTabs label={t("tabsLabel")} value={view} onChange={setView} options={[{ value: "people", label: t("tabPeople") }, { value: "roles", label: t("tabRoles") }, { value: "attendance", label: "Attendance" }]} />
-      {view === "people" ? <PeopleView /> : view === "roles" ? <RolesPanel canManage={canRoles} /> : <AttendanceView embedded />}
+      <PillTabs label={t("tabsLabel")} value={view} onChange={setView} options={[{ value: "people", label: t("tabPeople") }, { value: "roles", label: t("tabRoles") }, { value: "attendance", label: "Attendance" }, { value: "leave", label: "Leave" }, { value: "payroll", label: "Payroll" }]} />
+      {view === "people" ? <PeopleView /> : view === "roles" ? <RolesPanel canManage={canRoles} /> : view === "leave" ? <LeaveView embedded /> : view === "payroll" ? <PayrollView embedded /> : <AttendanceView embedded />}
     </div>
   );
 }

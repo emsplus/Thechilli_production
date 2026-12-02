@@ -20,7 +20,7 @@ def render_kot_slip(db, kot: Kot, reprint: bool = False) -> bytes:
     table = db.get(DiningTable, order.table_id) if order and order.table_id else None
     waiter = db.get(User, order.created_by) if order else None
     when = kot.created_at.astimezone(ZoneInfo(rest.timezone))
-    s = Slip(f"KOT {kot.number}")
+    s = Slip(f"KOT {kot.number}", width_mm=T.width_mm_of(db, kot.restaurant_id, getattr(kot, "outlet_id", None), "kitchen"))
     s.line(f"KOT #{kot.number}", 22, True, extra=1)
     s.line(rest.name, 10, True)
     if kot.status == KotStatus.cancelled:
@@ -43,7 +43,7 @@ def render_kot_slip(db, kot: Kot, reprint: bool = False) -> bytes:
     if order and order.token_number is not None:
         s.line(f"Token {order.token_number}", 12, True, align="l")
     if order and order.note:
-        for part in T.wrap(f"Note: {order.note}", T.BOLD, 9, T.INNER):
+        for part in T.wrap(f"Note: {order.note}", T.BOLD, 9, s.INNER):
             s.text(part, 9, True)
             s.advance(9)
     s.rule()
@@ -55,7 +55,7 @@ def render_kot_slip(db, kot: Kot, reprint: bool = False) -> bytes:
     for i, ln in enumerate(kot.payload, 1):
         qty = int(ln.get("qty", 1))
         total += 1
-        names = T.wrap(f"{i}. {ln.get('item', '')}", T.BOLD, 10, T.INNER - 30)
+        names = T.wrap(f"{i}. {ln.get('item', '')}", T.BOLD, 10, s.INNER - 30)
         s.text(names[0], 10, True)
         s.text(str(qty), 12, True, "r")
         s.advance(12)
@@ -64,12 +64,12 @@ def render_kot_slip(db, kot: Kot, reprint: bool = False) -> bytes:
             s.advance(10)
         for sub in [f"> {m}" for m in ln.get("modifiers") or []] + [
                 f"* {c.get('qty', 1)} x {c.get('item', '')}" for c in ln.get("components") or []]:
-            for part in T.wrap(sub, T.REG, 9, T.INNER - 14):  # modifiers / combo contents (docs/MODIFIERS_OFFERS.md)
-                s.text(part, 9, False, "l", x=T.MARGIN + 10)
+            for part in T.wrap(sub, T.REG, 9, s.INNER - 14):  # modifiers / combo contents (docs/MODIFIERS_OFFERS.md)
+                s.text(part, 9, False, "l", x=s.MARGIN + 10)
                 s.advance(9)
         if ln.get("note"):
-            for part in T.wrap(f"- {ln['note']}", T.REG, 8, T.INNER - 14):
-                s.text(part, 8, False, "l", x=T.MARGIN + 10)
+            for part in T.wrap(f"- {ln['note']}", T.REG, 8, s.INNER - 14):
+                s.text(part, 8, False, "l", x=s.MARGIN + 10)
                 s.advance(8)
         s.space(2.5)
     s.rule()

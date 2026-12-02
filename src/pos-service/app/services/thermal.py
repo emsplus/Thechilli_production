@@ -1,4 +1,5 @@
-"""Tiny layout engine for 80 mm thermal slips (bill + KOT): one page, width fixed, height = content.
+"""Tiny layout engine for thermal slips (bill + KOT): one page, width fixed per restaurant (80 mm default, or 58 mm via
+restaurants.slip_width_mm), height = content.
 
 Text handling: reportlab's built-in Helvetica/Courier only cover WinAnsi (cp1252). Devanagari and other scripts cannot be
 drawn with them (shaping would need a bundled font + extra dependencies), so `safe()` degrades gracefully: every character
@@ -14,12 +15,57 @@ from pathlib import Path
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
+from sqlalchemy import select
 
+from app.models.core import Printer, Restaurant
 from app.services.money import RUPEE, ascii_rupee, fmt_amount
 
-WIDTH = 226.8  # 80 mm in points
-MARGIN = 11.0  # printable width = 204.8 pt (about 72 mm)
+# Paper widths in points and the side margin that leaves the printable width: 80 mm -> 204.8 pt (about 72 mm), 58 mm -> 136.4 pt
+# (about 48 mm, the printable width of a 58 mm head). WIDTH / MARGIN / INNER stay the 80 mm values for code that has no Slip.
+MM = 72 / 25.4
+SLIP_WIDTHS_MM = {80: 11.0, 58: 14.0}  # width in mm -> side margin in points
+DEFAULT_WIDTH_MM = 80
+WIDTH = 226.8  # 80 mm in points, exactly as before this setting existed
+MARGIN = SLIP_WIDTHS_MM[80]
 INNER = WIDTH - 2 * MARGIN
+
+
+PRINTER_58MM_MAX_COLUMNS = 36  # an ESC/POS printer set to <= 36 columns (32 = 58 mm) gets the 58 mm layout; 42 / 48 columns = 80 mm
+
+
+def width_from_columns(columns: int | None) -> int | None:
+    """58 or 80 from a printer's `columns`; None when unknown."""
+    if not columns:
+        return None
+    return 58 if int(columns) <= PRINTER_58MM_MAX_COLUMNS else 80
+
+
+def printer_width_mm(db, restaurant_id, outlet_id=None, role: str = "counter") -> int | None:
+    """Paper width implied by the outlet's active printer for `role` (counter = bill, kitchen = KOT), else its counter printer,
+    else any active printer. None when no printer is registered (or `db` cannot be queried): the caller falls back."""
+    if not hasattr(db, "scalars"):
+        return None
+    q = select(Printer).where(Printer.restaurant_id == restaurant_id, Printer.is_active.is_(True))
+    if outlet_id is not None:
+        q = q.where(Printer.outlet_id == outlet_id)
+    rows = list(db.scalars(q.order_by(Printer.created_at)))
+    pick = next((p for p in rows if p.role == role), None) or next((p for p in rows if p.role == "counter"), None) or (rows[0] if rows else None)
+    return width_from_columns(pick.columns) if pick else None
+
+
+def width_mm_of(db, restaurant_id, outlet_id=None, role: str = "counter") -> int:
+    """Slip paper width (58 or 80): follows the printer registered for the outlet (nothing to configure); with no printer it is the
+    restaurant's `slip_width_mm` (default 80, used by browser printing). Anything missing or unexpected falls back to 80."""
+    auto = printer_width_mm(db, restaurant_id, outlet_id, role)
+    if auto:
+        return auto
+    try:
+        v = int(getattr(db.get(Restaurant, restaurant_id), "slip_width_mm", None) or DEFAULT_WIDTH_MM)
+    except (TypeError, ValueError):
+        return DEFAULT_WIDTH_MM
+    return v if v in SLIP_WIDTHS_MM else DEFAULT_WIDTH_MM
+
+
 REG, BOLD = "Helvetica", "Helvetica-Bold"
 
 
@@ -99,7 +145,14 @@ class Slip:
     FONT, FONT_BOLD = REG, BOLD  # subclasses may switch to a monospace face (Z/X reports use Courier)
     MAX_PAGE_H: float | None = None  # when set, a longer roll is split over several pages (Z/X reports use 2500)
 
-    def __init__(self, title: str):
+    def __init__(self, title: str, width_mm: int = DEFAULT_WIDTH_MM):
+        if width_mm not in SLIP_WIDTHS_MM:
+            raise ValueError(f"unsupported slip width {width_mm} mm")
+        self.width_mm = width_mm
+        self.WIDTH = {80: 226.8}.get(width_mm, width_mm * MM)  # 80 mm stays byte-identical to the old fixed width
+        self.MARGIN = SLIP_WIDTHS_MM[width_mm]
+        self.INNER = self.WIDTH - 2 * self.MARGIN
+        self.narrow = width_mm < 80  # 58 mm: layouts that need a wide table switch to stacked rows
         self.title = safe(title)
         self.y = 8.0  # distance from the top of the paper
         self.ops: list[tuple] = []
@@ -122,7 +175,7 @@ class Slip:
     def line(self, s: str, size: float = 8.5, bold: bool = False, align: str = "c", grey: bool = False,
              extra: float = 0) -> None:
         font = self.FONT_BOLD if bold else self.FONT
-        for part in wrap(s, font, size, INNER):
+        for part in wrap(s, font, size, self.INNER):
             self.text(part, size, bold, align, grey=grey)
             self.advance(size)
         self.y += extra
@@ -133,7 +186,7 @@ class Slip:
         rb = bold if rbold is None else rbold
         right = safe(right)
         rw = width(right, self.FONT_BOLD if rb else self.FONT, size)
-        room = INNER - rw - 6
+        room = self.INNER - rw - 6
         lines = wrap(left, self.FONT_BOLD if bold else self.FONT, size, room)
         self.text(lines[0], size, bold, "l")
         self.text(right, size, rb, "r")
@@ -147,12 +200,12 @@ class Slip:
         """'Name: <bold value>' on one line (wraps the value)."""
         label = safe(label)
         lw = width(label, self.FONT, size)
-        parts = wrap(value, self.FONT_BOLD, size, INNER - lw)
+        parts = wrap(value, self.FONT_BOLD, size, self.INNER - lw)
         self.text(label, size, False, "l")
-        self.text(parts[0], size, True, "l", x=MARGIN + lw)
+        self.text(parts[0], size, True, "l", x=self.MARGIN + lw)
         self.advance(size)
         for p in parts[1:]:
-            self.text(p, size, True, "l", x=MARGIN + lw)
+            self.text(p, size, True, "l", x=self.MARGIN + lw)
             self.advance(size)
 
     def image(self, img: ImageReader, width_pt: float, gap: float = 3.0) -> None:
@@ -208,7 +261,7 @@ class Slip:
                 buckets[min(int(self._top(op) // self.MAX_PAGE_H), n - 1)].append(op)
             pages = [(i * self.MAX_PAGE_H, b) for i, b in enumerate(buckets) if b]
         buf = io.BytesIO()
-        c = canvas.Canvas(buf, pagesize=(WIDTH, height), pageCompression=self.COMPRESS)
+        c = canvas.Canvas(buf, pagesize=(self.WIDTH, height), pageCompression=self.COMPRESS)
         c.setTitle(self.title)
         c.setAuthor("")
         for offset, ops in pages:
@@ -226,21 +279,21 @@ class Slip:
                 c.setFillGray(0.35 if grey else 0)
                 yy = height - (base - offset)
                 if align == "c":
-                    c.drawCentredString(WIDTH / 2, yy, s)
+                    c.drawCentredString(self.WIDTH / 2, yy, s)
                 elif align == "r":
-                    c.drawRightString((x if x is not None else WIDTH - MARGIN), yy, s)
+                    c.drawRightString((x if x is not None else self.WIDTH - self.MARGIN), yy, s)
                 else:
-                    c.drawString(x if x is not None else MARGIN, yy, s)
+                    c.drawString(x if x is not None else self.MARGIN, yy, s)
                 c.setFillGray(0)
             elif kind == "rule":
                 _, y, dashed, heavy = op
                 c.setLineWidth(0.9 if heavy else 0.5)
                 c.setDash(*((2.5, 2.5) if dashed else ()))
-                c.line(MARGIN, height - (y - offset), WIDTH - MARGIN, height - (y - offset))
+                c.line(self.MARGIN, height - (y - offset), self.WIDTH - self.MARGIN, height - (y - offset))
                 c.setDash()
             elif kind == "image":
                 _, img, w, h, top = op
-                c.drawImage(img, (WIDTH - w) / 2, height - (top - offset) - h, w, h, mask="auto")
+                c.drawImage(img, (self.WIDTH - w) / 2, height - (top - offset) - h, w, h, mask="auto")
             elif kind == "qr":
                 _, data, size, top = op
                 from reportlab.graphics import renderPDF
@@ -250,13 +303,13 @@ class Slip:
                 x0, y0, x1, y1 = w.getBounds()
                 d = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
                 d.add(w)
-                renderPDF.draw(d, c, (WIDTH - size) / 2, height - (top - offset) - size)
+                renderPDF.draw(d, c, (self.WIDTH - size) / 2, height - (top - offset) - size)
             elif kind == "banner":
                 _, s, size, top, h = op
                 top -= offset
                 c.setFillGray(0)
-                c.rect(MARGIN, height - top - h, INNER, h, stroke=0, fill=1)
+                c.rect(self.MARGIN, height - top - h, self.INNER, h, stroke=0, fill=1)
                 c.setFillGray(1)
-                c.setFont(BOLD, fit(s, BOLD, size, INNER - 8))
-                c.drawCentredString(WIDTH / 2, height - top - h + (h - size) / 2 + size * 0.18, s)
+                c.setFont(BOLD, fit(s, BOLD, size, self.INNER - 8))
+                c.drawCentredString(self.WIDTH / 2, height - top - h + (h - size) / 2 + size * 0.18, s)
                 c.setFillGray(0)

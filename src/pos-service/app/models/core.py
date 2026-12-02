@@ -91,7 +91,8 @@ class Restaurant(Base, TimestampMixin):
                           name="ck_restaurants_business_types"),
                       CheckConstraint("kitchen_target_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_target_minutes"),
                       CheckConstraint("kitchen_status_mode IN ('kot_only', 'track')", name="ck_restaurants_kitchen_status_mode"),
-                      CheckConstraint("kitchen_display_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_display_minutes"))
+                      CheckConstraint("kitchen_display_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_display_minutes"),
+                      CheckConstraint("slip_width_mm IN (58, 80)", name="ck_restaurants_slip_width_mm"))
     id: Mapped[uuid.UUID] = uuid_pk()
     name: Mapped[str] = mapped_column(String(200))
     # Short public code staff type at sign-in (restaurant code + phone / username / email + password). Not a secret: it only
@@ -128,9 +129,14 @@ class Restaurant(Base, TimestampMixin):
     # gst_config holds every legal/policy choice as explicit per-restaurant configuration (docs/GST_INTEGRATION.md).
     tax_mode: Mapped[str] = mapped_column(String(12), default="off", server_default="off")
     gst_config: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    # Payroll deduction rules the owner enters (PF, ESI, professional levy ... whatever their accountant says): {"deductions": [...]}.
+    # No rate is built into the code. Null = no deductions (revision d2e4f6a8b0c1, services/payroll.py).
+    payroll_config: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     # The restaurant's UPI id (VPA, e.g. thechilli@okhdfc) for static UPI QR codes; the setup checklist's "UPI" step reads
     # it. Optional; null = not set (revision e2b7c9d4f6a1).
     upi_vpa: Mapped[str | None] = mapped_column(String(100))
+    # Paper width of the thermal bill / KOT slips in mm: 80 (default, the layout before this setting) or 58 (revision a1c4e7b9d2f3).
+    slip_width_mm: Mapped[int] = mapped_column(Integer, default=80, server_default="80")
     # End of day report email (docs/EMAIL.md, revision a6e1d2c3b4f5): on by default, sent at daily_report_time (HH:MM, each
     # outlet's local time) and when a Z report is closed; one email per (outlet, business date) whichever comes first.
     daily_report_email: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")

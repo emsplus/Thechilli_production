@@ -1,7 +1,9 @@
 """Payroll v1 (docs/PAYROLL.md).
 
 A payslip's gross is the SalaryStructure effective on the LAST day of that month (so a salary change mid-month applies
-to the whole month -- it is not pro-rated by date of change, only by LOP days). Its only deduction is LOP (loss of pay):
+to the whole month -- it is not pro-rated by date of change, only by LOP days). Its first deduction is LOP (loss of pay), then the
+restaurant's own deduction rules (restaurants.payroll_config, set by the owner: percent or fixed, optional wage cap and gross
+limit; no rate is built into the code) are taken from the pay after LOP and stored on the payslip as a snapshot:
 the days of that month covered by an APPROVED request of an UNPAID leave type, clipped to the month. Attendance-based
 absence (nobody filed leave, they just did not show up) is NOT counted; that needs attendance_records cross-referenced
 against attendance_schedules, which v1 does not do yet.
@@ -19,10 +21,19 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.core import User
+from app.models.core import Restaurant, User
 from app.models.leave import LeaveRequest, LeaveType
 from app.models.payroll import Payslip, SalaryStructure
-from app.schemas.payroll import GenerateMonthOut, PayslipOut, SalaryIn, SalaryOut
+from app.schemas.payroll import (
+    DeductionOut,
+    DeductionRule,
+    GenerateMonthOut,
+    PayrollSettingsIn,
+    PayrollSettingsOut,
+    PayslipOut,
+    SalaryIn,
+    SalaryOut,
+)
 from app.services import audit
 from app.services.reservations import coded
 
@@ -96,6 +107,46 @@ def _lop_days(db: Session, restaurant_id: uuid.UUID, user_id: uuid.UUID, month_s
     return Decimal(total)
 
 
+# ------------------------------------------------------------------------------------------------------ deduction rules
+def load_rules(db: Session, restaurant_id: uuid.UUID) -> list[DeductionRule]:
+    cfg = db.get(Restaurant, restaurant_id).payroll_config or {}
+    return [DeductionRule.model_validate(d) for d in cfg.get("deductions", [])]
+
+
+def get_settings(db: Session, p) -> PayrollSettingsOut:
+    return PayrollSettingsOut(deductions=load_rules(db, p.restaurant_id))
+
+
+def set_settings(db: Session, p, data: PayrollSettingsIn) -> PayrollSettingsOut:
+    rest = db.get(Restaurant, p.restaurant_id, with_for_update=True)
+    before = (rest.payroll_config or {}).get("deductions", [])
+    rest.payroll_config = {"deductions": [d.model_dump(mode="json") for d in data.deductions]}
+    audit.record(db, p, "payroll.settings", "restaurant", rest.id, {"before": before, "after": rest.payroll_config["deductions"]})
+    db.commit()
+    return get_settings(db, p)
+
+
+def apply_deductions(gross: Decimal, earned: Decimal, rules: list[DeductionRule]) -> list[dict]:
+    """The deductions of one payslip. `gross` = the monthly gross (for each rule's eligibility limit), `earned` = the pay after unpaid
+    leave (what the rules are taken from). A rule never takes more than what is left, so the net pay cannot go below zero."""
+    out: list[dict] = []
+    left = earned
+    for r in rules:
+        if r.max_gross is not None and gross > r.max_gross:
+            continue  # not eligible this month (e.g. above the limit the scheme covers)
+        if r.kind == "percent":
+            base = min(earned, r.base_cap) if r.base_cap is not None else earned
+            amount = _round(base * r.value / 100)
+        else:
+            amount = _round(r.value)
+        amount = min(amount, left)
+        if amount <= 0:
+            continue
+        left -= amount
+        out.append({"code": r.code, "label": r.label, "amount": str(amount)})
+    return out
+
+
 def _names(db: Session, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     ids = {i for i in ids if i}
     if not ids:
@@ -107,13 +158,14 @@ def _payslip_out(db: Session, r: Payslip, names: dict[uuid.UUID, str] | None = N
     names = names if names is not None else _names(db, {r.user_id})
     return PayslipOut(id=r.id, user_id=r.user_id, user_name=names.get(r.user_id, ""), year=r.year, month=r.month,
                       monthly_gross=r.monthly_gross, basis_days=r.basis_days, lop_days=r.lop_days, lop_amount=r.lop_amount,
+                      deductions=[DeductionOut.model_validate(d) for d in (r.deductions or [])], deductions_total=r.deductions_total or Decimal(0),
                       net_pay=r.net_pay, status=r.status, notes=r.notes, generated_by=r.generated_by, generated_at=r.generated_at,
                       finalized_by=r.finalized_by, finalized_at=r.finalized_at, paid_by=r.paid_by, paid_at=r.paid_at,
                       paid_reference=r.paid_reference)
 
 
-def _compute(db: Session, restaurant_id: uuid.UUID, user_id: uuid.UUID, year: int, month: int) -> tuple[Decimal, int, Decimal, Decimal, Decimal]:
-    """-> (monthly_gross, basis_days, lop_days, lop_amount, net_pay), or raises 422 when no salary is set up yet."""
+def _compute(db: Session, restaurant_id: uuid.UUID, user_id: uuid.UUID, year: int, month: int) -> tuple[Decimal, int, Decimal, Decimal, list[dict], Decimal, Decimal]:
+    """-> (monthly_gross, basis_days, lop_days, lop_amount, deductions, deductions_total, net_pay), or raises 422 when no salary is set up yet."""
     basis_days = calendar.monthrange(year, month)[1]
     month_start, month_end = date(year, month, 1), date(year, month, basis_days)
     s = current_salary(db, restaurant_id, user_id, month_end)
@@ -122,25 +174,29 @@ def _compute(db: Session, restaurant_id: uuid.UUID, user_id: uuid.UUID, year: in
     lop_days = _lop_days(db, restaurant_id, user_id, month_start, month_end)
     per_day = s.monthly_gross / basis_days
     lop_amount = _round(per_day * lop_days)
-    net = max(Decimal(0), _round(s.monthly_gross - lop_amount))
-    return s.monthly_gross, basis_days, lop_days, lop_amount, net
+    earned = max(Decimal(0), _round(s.monthly_gross - lop_amount))
+    deductions = apply_deductions(s.monthly_gross, earned, load_rules(db, restaurant_id))
+    total = sum((Decimal(d["amount"]) for d in deductions), Decimal(0))
+    return s.monthly_gross, basis_days, lop_days, lop_amount, deductions, total, earned - total
 
 
 def generate_payslip(db: Session, p, user_id: uuid.UUID, year: int, month: int) -> PayslipOut:
     if db.scalar(select(User.id).where(User.id == user_id, User.restaurant_id == p.restaurant_id)) is None:
         raise HTTPException(404, "Staff member not found")
-    gross, basis_days, lop_days, lop_amount, net = _compute(db, p.restaurant_id, user_id, year, month)
+    gross, basis_days, lop_days, lop_amount, deductions, ded_total, net = _compute(db, p.restaurant_id, user_id, year, month)
     existing = db.scalar(select(Payslip).where(Payslip.user_id == user_id, Payslip.year == year, Payslip.month == month))
     if existing:
         if existing.status != "draft":
             raise coded(409, "already_finalized", f"This payslip is already {existing.status}; it cannot be regenerated")
         existing.monthly_gross, existing.basis_days, existing.lop_days, existing.lop_amount, existing.net_pay = gross, basis_days, lop_days, lop_amount, net
+        existing.deductions, existing.deductions_total = deductions, ded_total
         existing.generated_by, existing.generated_at = p.user_id, _now()
         audit.record(db, p, "payroll.payslip_regenerate", ENTITY, existing.id, {"user_id": str(user_id), "year": year, "month": month})
         db.commit()
         return _payslip_out(db, existing)
     r = Payslip(restaurant_id=p.restaurant_id, user_id=user_id, year=year, month=month, monthly_gross=gross,
-               basis_days=basis_days, lop_days=lop_days, lop_amount=lop_amount, net_pay=net, generated_by=p.user_id)
+               basis_days=basis_days, lop_days=lop_days, lop_amount=lop_amount, deductions=deductions, deductions_total=ded_total,
+               net_pay=net, generated_by=p.user_id)
     db.add(r)
     db.flush()
     audit.record(db, p, "payroll.payslip_generate", ENTITY, r.id, {"user_id": str(user_id), "year": year, "month": month, "net_pay": str(net)})

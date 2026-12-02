@@ -15,7 +15,7 @@ from app.models.core import Restaurant, Role, User
 from app.schemas.common import (
     ChangePasswordIn, ForgotPasswordIn, LoginIn, ResetWithTokenIn, MeOut, OutletAccessIn, OutletAccessOut, OutletOut, RefreshIn, RegisterRestaurantIn, ResetPasswordIn, StaffCreatedOut, StaffInviteOut, StaffOut, TemporaryPasswordOut, TokenOut, UserCreate, UserOut, UserPatch,
 )
-from app.services import abuse, account_mail, account_otp, accounts, mfa, audit, business_type, comms_templates, devices, entitlements, feature_access, localisation as L, manage, outlets, staff_accounts, tokens, wallet
+from app.services import abuse, account_mail, account_otp, accounts, mfa, audit, business_type, comms_templates, devices, entitlements, feature_access, localisation as L, manage, outlets, staff_accounts, thermal, tokens, wallet
 
 from datetime import timedelta
 
@@ -194,7 +194,7 @@ def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db))
     rest = db.get(Restaurant, p.restaurant_id)
     out = dict(outlet_id=p.outlet_id, outlets=[OutletOut.model_validate(o) for o in reachable], permissions=sorted(p.permissions),
                country=rest.country, currency=rest.currency, currency_symbol=rest.currency_symbol, timezone=rest.timezone,
-               tax_word=rest.tax_word, kitchen_target_minutes=rest.kitchen_target_minutes,
+               tax_word=rest.tax_word, kitchen_target_minutes=rest.kitchen_target_minutes, slip_width_mm=thermal.width_mm_of(db, p.restaurant_id, p.outlet_id, "counter"),
                order_rules={"require_kot_before_bill": rest.require_kot_before_bill, "kitchen_status_mode": rest.kitchen_status_mode,
                             "kitchen_display_minutes": rest.kitchen_display_minutes})
     out["business_types"], out["capabilities"] = business_type.for_restaurant(db, p.restaurant_id, p.outlet_id)

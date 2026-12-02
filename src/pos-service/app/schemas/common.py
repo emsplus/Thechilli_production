@@ -396,6 +396,8 @@ class RestaurantOut(ORM):
     allow_negative_stock: bool = True
     kitchen_target_minutes: int = 15  # minutes after which a kitchen ticket / open order shows as late (5-120)
     upi_vpa: str | None = None  # UPI id for static QR codes (PUT /restaurant/upi); null = not set
+    slip_width_mm: int = 80  # fallback paper width (58 / 80) used when the outlet has no printer
+    slip_width_effective_mm: int | None = None  # the width actually used: from the outlet's printer columns, else slip_width_mm
     require_kot_before_bill: bool = True  # dine-in bills need every item sent to the kitchen first (docs/ORDER_RULES.md)
     kitchen_display_minutes: int = 20  # KOT-only kitchen screen: a ticket stays in the live list this long, then moves to "Earlier tickets" (5-120)
     kitchen_status_mode: KitchenStatusMode = "kot_only"  # docs/KOT_ONLY_KITCHEN.md: kot_only (kitchen taps Done) | track (preparing / ready / served)
@@ -449,6 +451,8 @@ class RestaurantIn(BaseModel):
     allow_negative_stock: bool | None = None
     # Kitchen lateness target in minutes (KDS / order list colours). Omitted = unchanged; 5..120.
     kitchen_target_minutes: int | None = Field(default=None, ge=5, le=120)
+    # Slip paper width in mm (58 or 80). Omitted = unchanged. Owner only (PUT /restaurant).
+    slip_width_mm: Literal[58, 80] | None = None
     # Dine-in orders must go to the kitchen before the bill (docs/ORDER_RULES.md). Omitted = unchanged. Default true.
     require_kot_before_bill: bool | None = None
     # Kitchen status tracking (docs/KOT_ONLY_KITCHEN.md): "kot_only" (default) | "track". Omitted = unchanged.
@@ -999,6 +1003,7 @@ class MeOut(UserOut):
     capabilities: dict | None = None  # what the UI may show: dine_in, tables, reservations, order_types, ...
     features: dict[str, bool] | None = None  # code -> available (granted by super admin and switched on by the owner)
     kitchen_target_minutes: int | None = None  # the restaurant's kitchen lateness target (minutes), for KDS / order colours
+    slip_width_mm: int | None = None  # paper width (58 / 80) the browser print area follows
     # Order rules the UI follows (docs/ORDER_RULES.md): {require_kot_before_bill: bool, kitchen_status_mode: "kot_only" | "track", kitchen_display_minutes: int}.
     order_rules: dict | None = None
     permissions: list[str] = []  # effective permissions (app/core/permissions.py): UIs gate on these, not on role names

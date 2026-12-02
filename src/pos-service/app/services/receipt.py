@@ -133,6 +133,18 @@ def sc_label(v: "View") -> str:
 
 
 
+def _state_tax_rows(db, bill) -> list[tuple[str, Decimal]]:
+    """The "excise included" rows of alcohol dishes (services/gst.state_tax_rows); [] on any problem: a missing note never
+    stops a bill from printing."""
+    if db is None or not hasattr(db, "scalars"):
+        return []
+    try:
+        from app.services import gst
+        return gst.state_tax_rows(db, bill)
+    except Exception:  # noqa: BLE001 - an optional information line
+        return []
+
+
 def upi_pay_uri(db, bill) -> tuple[str, Decimal, str] | None:
     """(upi:// link, amount due, UPI id) for the bill's own unpaid balance, or None (no db, no UPI id saved, nothing due,
     voided / replaced bill). The amount is what is still due, so a partly paid bill asks only for the rest."""
@@ -343,7 +355,7 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
     cur = L.CURRENCY
     when = (getattr(bill, "sale_at", None) or bill.finalized_at).astimezone(ZoneInfo(tz))  # the sale's own date (a replacement keeps the original's)
     notes = amend_notes(db, bill, tz)
-    s = Slip(bill.invoice_number)
+    s = Slip(bill.invoice_number, width_mm=T.width_mm_of(db, bill.restaurant_id, getattr(bill, "outlet_id", None), "counter") if db is not None else T.DEFAULT_WIDTH_MM)
     s.line(bill.seller_name, 13, True, extra=1)
     if bill.seller_address:
         s.line(bill.seller_address, 8)
@@ -384,26 +396,40 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
         s.labelled("Note: ", snap["order_note"])
     s.rule()
     # items table: Item | Qty | Price | Amt
-    qx, px, ax = T.MARGIN + 102, T.WIDTH - T.MARGIN - 52, T.WIDTH - T.MARGIN
-    name_w = 100.0
-    s.text("Item", 8.5, True)
-    s.text("Qty", 8.5, True, "r", x=qx + 14)
-    s.text("Price", 8.5, True, "r", x=px)
-    s.text("Amt", 8.5, True, "r", x=ax)
-    s.advance(8.5)
-    s.rule(dashed=True, pad=1.5)
-    for li, l in enumerate(bill.lines):
-        names = T.wrap(l.description, T.REG, 8.5, name_w)
-        if v.gst and v.gst["hsn"][li]:
-            names = [*names, f"HSN/SAC {v.gst['hsn'][li]}"]
-        s.text(names[0], 8.5)
-        for x, val in ((qx + 14, str(l.quantity)), (px, fmt(l.unit_price)), (ax, fmt(l.line_total))):
-            s.text(val, 8.5, False, "r", x=x, fit_to=(50 if x != qx + 14 else 22))
+    left, right = s.MARGIN, s.WIDTH - s.MARGIN
+    if s.narrow:  # 58 mm: no room for four columns. Name on its own line(s), then "qty x price" left and the amount right
+        s.pair("Item", "Amt", 8.5, True)
+        s.rule(dashed=True, pad=1.5)
+        for li, l in enumerate(bill.lines):
+            names = T.wrap(l.description, T.REG, 8.5, s.INNER)
+            if v.gst and v.gst["hsn"][li]:
+                names = [*names, f"HSN/SAC {v.gst['hsn'][li]}"]
+            for part in names:
+                s.text(part, 8.5)
+                s.advance(8.5)
+            s.pair(f"{l.quantity} x {fmt(l.unit_price)}", fmt(l.line_total), 8.5)
+            s.space(1.5)
+    else:
+        qx, px, ax = left + 102, right - 52, right
+        name_w = 100.0
+        s.text("Item", 8.5, True)
+        s.text("Qty", 8.5, True, "r", x=qx + 14)
+        s.text("Price", 8.5, True, "r", x=px)
+        s.text("Amt", 8.5, True, "r", x=ax)
         s.advance(8.5)
-        for extra in names[1:]:
-            s.text(extra, 8.5)
+        s.rule(dashed=True, pad=1.5)
+        for li, l in enumerate(bill.lines):
+            names = T.wrap(l.description, T.REG, 8.5, name_w)
+            if v.gst and v.gst["hsn"][li]:
+                names = [*names, f"HSN/SAC {v.gst['hsn'][li]}"]
+            s.text(names[0], 8.5)
+            for x, val in ((qx + 14, str(l.quantity)), (px, fmt(l.unit_price)), (ax, fmt(l.line_total))):
+                s.text(val, 8.5, False, "r", x=x, fit_to=(50 if x != qx + 14 else 22))
             s.advance(8.5)
-        s.space(1.5)
+            for extra in names[1:]:
+                s.text(extra, 8.5)
+                s.advance(8.5)
+            s.space(1.5)
     s.rule()
     qty = sum(l.quantity for l in bill.lines)
     s.pair("Total Qty", str(qty))
@@ -425,7 +451,7 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
         if g["round_off"]:
             s.pair("Round off", v.signed(g["round_off"]))
         s.rule(heavy=True)
-        s.pair("Total", fmt_inr_ascii(bill.total), size=14, bold=True)
+        s.pair("Total", fmt_inr_ascii(bill.total), size=(11.5 if s.narrow else 14), bold=True)
         s.rule(pad=2)
         if v.inclusive:
             s.line(f"{v.tax_word} included in the total:", 7.5, grey=True)
@@ -444,11 +470,12 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
         if v.sc > 0:
             s.pair(sc_label(v), fmt(v.sc))
         s.rule(heavy=True)
-        s.pair("Total", fmt_inr_ascii(bill.total), size=14, bold=True)
+        s.pair("Total", fmt_inr_ascii(bill.total), size=(11.5 if s.narrow else 14), bold=True)
         s.rule(pad=2)
         if v.registered:  # compact tax summary by rate
             rows = rate_rows(bill)
-            nx, vx, gx = T.MARGIN + 104, T.MARGIN + 150, T.WIDTH - T.MARGIN
+            nx, vx, gx = ((s.MARGIN + s.INNER * 0.5, s.MARGIN + s.INNER * 0.76, s.WIDTH - s.MARGIN) if s.narrow
+                          else (s.MARGIN + 104, s.MARGIN + 150, s.WIDTH - s.MARGIN))
             s.text(f"{v.tax_word} rate", 7.5, True)
             for x, h in ((nx, "Net"), (vx, v.tax_word), (gx, "Gross")):
                 s.text(h, 7.5, True, "r", x=x)
@@ -478,7 +505,7 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
             s.pair("Sub Total", fmt(bill.subtotal))
             s.pair("Taxes", fmt(bill.tax_amount))
         s.rule(heavy=True)
-        s.pair("Grand Total", fmt_inr_ascii(bill.total), size=13, bold=True)
+        s.pair("Grand Total", fmt_inr_ascii(bill.total), size=(10.5 if s.narrow else 13), bold=True)
         s.rule(pad=2)
     paid = Decimal("0")
     for pay in bill.payments:
@@ -502,6 +529,8 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
     if paid < bill.total and getattr(bill, "status", "active") == "active":
         s.pair("Balance due", fmt_inr_ascii(bill.total - paid), size=9.5, bold=True)
     s.rule()
+    for lbl, amt in _state_tax_rows(db, bill):
+        s.pair(lbl, fmt(amt) if amt else "", size=7.5)
     pay = upi_pay_uri(db, bill)
     if pay:
         s.space(2)

@@ -12,6 +12,7 @@ import { relativeTime } from "@/lib/datetime";
 import type { ChatReply, ConversationDetail, ConversationSummary } from "@/lib/types";
 import { useLoader } from "@/lib/useLoader";
 import { Attachments } from "./ai-attachments";
+import { Proposals } from "./ai-proposals";
 import { MarkdownLite } from "./markdown-lite";
 import { QuickBar, QuickQuestions } from "./quick-questions";
 
@@ -88,7 +89,7 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
     try {
       const r: ChatReply = await api.chat(message, cid);
       setCid(r.conversation_id);
-      setMsgs((m) => [...m, { role: "model", content: r.answer, tool_calls: r.tools_used, attachments: r.attachments ?? [], created_at: new Date().toISOString() }]);
+      setMsgs((m) => [...m, { role: "model", content: r.answer, tool_calls: r.tools_used, attachments: r.attachments ?? [], proposals: r.proposals ?? [], created_at: new Date().toISOString() }]);
       void reload();
     } catch (e) {
       setMsgs((m) => m.slice(0, -1));
@@ -135,6 +136,7 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
                       </div>
                       {m.tool_calls && m.tool_calls.length > 0 && <Sources calls={m.tool_calls} />}
                       {m.attachments && m.attachments.length > 0 && <Attachments items={m.attachments} />}
+                      {m.proposals && m.proposals.length > 0 && <Proposals items={m.proposals} />}
                     </div>
                   </motion.li>
                 ))}
@@ -163,7 +165,7 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
                 className="max-h-40 min-h-11 flex-1 resize-none rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-base text-fg placeholder:text-fg-subtle focus:border-ring focus:outline-none focus:ring-3 focus:ring-ring/25 sm:text-sm" />
               <Button variant="primary" type="submit" size="lg" className="h-11" disabled={busy || !text.trim()}>Ask<SendHorizontal /></Button>
             </div>
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle"><Lock className="size-3.5 shrink-0" aria-hidden />Answers come only from your own reports and the assistant can only read, never change anything. Enter to send, Shift+Enter for a new line.</p>
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle"><Lock className="size-3.5 shrink-0" aria-hidden />Answers come only from your own data. The assistant can prepare stock, recipe and menu changes, but nothing is saved until you press Confirm. Enter to send, Shift+Enter for a new line.</p>
           </form>
       <Sheet side="right" open={histOpen} onOpenChange={setHistOpen} title="Past chats">
         <div className="h-[70dvh] py-2"><ConversationList convs={convs} cid={cid} now={now} onOpen={(id) => void open(id)} onNew={fresh} /></div>

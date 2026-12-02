@@ -14,7 +14,8 @@ import type { Category, MenuItem } from "@/lib/types";
 import type { ModifierGroup } from "@/lib/extras";
 import { defaultSelection, groupsFor, selectionValid } from "@/lib/modifiers";
 import { searchDishes } from "@/lib/dishSearch";
-import { isVegOnlyMatch, vegOf } from "@/lib/menuAdmin";
+import { isNonVegOnlyMatch, isVegOnlyMatch, vegOf } from "@/lib/menuAdmin";
+import { useNonVegOnly } from "@/lib/nonVegOnly";
 import { useVegOnly } from "@/lib/vegOnly";
 import { VegMark } from "@/components/menu/veg-mark";
 import { defaultMods, ModifierPicker, type PickerState } from "./ModifierPicker";
@@ -120,7 +121,9 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
   const [vegOnly, setVegOnly] = useVegOnly();
   // The chip only appears when the menu has both veg and other dishes; unmarked and egg dishes are not veg.
   const canVeg = useMemo(() => items.some(isVegOnlyMatch) && !items.every(isVegOnlyMatch), [items]);
-  const pool = useMemo(() => (vegOnly && canVeg ? items.filter(isVegOnlyMatch) : items), [items, vegOnly, canVeg]);
+  const [nonVegOnly, setNonVegOnly] = useNonVegOnly();
+  const canNonVeg = useMemo(() => items.some(isNonVegOnlyMatch) && !items.every(isNonVegOnlyMatch), [items]);
+  const pool = useMemo(() => (vegOnly && canVeg ? items.filter(isVegOnlyMatch) : nonVegOnly && canNonVeg ? items.filter(isNonVegOnlyMatch) : items), [items, vegOnly, canVeg, nonVegOnly, canNonVeg]);
 
   // Cmd/Ctrl+K focuses the search box from anywhere on the page.
   useEffect(() => {
@@ -243,10 +246,17 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
               </div>
               <div className="flex items-center gap-2">
                 {canVeg && (
-                  <button type="button" aria-pressed={vegOnly} onClick={() => setVegOnly(!vegOnly)} data-testid="veg-only"
+                  <button type="button" aria-pressed={vegOnly} onClick={() => { if (!vegOnly) setNonVegOnly(false); setVegOnly(!vegOnly); }} data-testid="veg-only"
                     className={cn("inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors",
                       vegOnly ? "border-[var(--c-veg)] bg-surface text-fg ring-1 ring-[var(--c-veg)]" : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg")}>
                     <VegMark kind="veg" decorative />Veg only
+                  </button>
+                )}
+                {canNonVeg && (
+                  <button type="button" aria-pressed={nonVegOnly} onClick={() => { if (!nonVegOnly) setVegOnly(false); setNonVegOnly(!nonVegOnly); }} data-testid="non-veg-only"
+                    className={cn("inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors",
+                      nonVegOnly ? "border-[var(--c-non-veg)] bg-surface text-fg ring-1 ring-[var(--c-non-veg)]" : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg")}>
+                    <VegMark kind="nonveg" decorative />Non-veg only
                   </button>
                 )}
                 <div className="min-w-0 flex-1"><PillTabs label="Categories" value={cat} onChange={(v) => { setCat(v); setQ(""); }} options={options} /></div>
@@ -268,8 +278,8 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
             )}
             <div className="min-h-0 flex-1 overflow-y-auto pb-2 pr-1 scrollbar-thin @container">
               {shown.length === 0 ? (
-                <EmptyState compact icon={<Search />} title={q ? "No matching dishes" : vegOnly && canVeg ? "No veg dishes here" : "Nothing in this category"}
-                  hint={vegOnly && canVeg ? "Turn off Veg only to see every dish." : q ? "Try a shorter word, e.g. \u201cpaneer\u201d or \u201cchai\u201d." : "Add dishes on the Menu page."} />
+                <EmptyState compact icon={<Search />} title={q ? "No matching dishes" : vegOnly && canVeg ? "No veg dishes here" : nonVegOnly && canNonVeg ? "No non-veg dishes here" : "Nothing in this category"}
+                  hint={vegOnly && canVeg ? "Turn off Veg only to see every dish." : nonVegOnly && canNonVeg ? "Turn off Non-veg only to see every dish." : q ? "Try a shorter word, e.g. \u201cpaneer\u201d or \u201cchai\u201d." : "Add dishes on the Menu page."} />
               ) : (
                 <ul data-testid="menu-grid" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 pt-1 @min-[1000px]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
                   {shown.map((i) => (

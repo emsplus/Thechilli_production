@@ -100,6 +100,7 @@ export default function More() {
       )}
       {adminAvailable(me?.role) && <button className="btn primary block" style={{ marginBottom: 10 }} onClick={() => openAdmin()}>Open admin (all features)</button>}
       {!counter && <Link className="btn block" style={{ marginBottom: 10 }} href="/more/security">Security (MPIN, fingerprint)</Link>}
+      {!counter && <Link className="btn block" style={{ marginBottom: 10 }} href="/more/printer">USB printer (this phone)</Link>}
       <Link className="btn block" style={{ marginBottom: 10 }} href="/history">{t("more.history")}</Link>
       {!counter && <Link className="btn block" style={{ marginBottom: 10 }} href="/outlet">{t("more.switchOutlet")}</Link>}
       <button className="btn block" style={{ marginBottom: 10 }} onClick={() => void refresh()}>{t("more.refreshMenu")} {snap ? `(${t("more.saved", { time: new Date(snap.savedAt).toLocaleTimeString() })})` : ""}</button>

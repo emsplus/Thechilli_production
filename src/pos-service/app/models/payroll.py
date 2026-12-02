@@ -10,6 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     Date,
     DateTime,
@@ -63,6 +64,10 @@ class Payslip(Base):
     basis_days: Mapped[int] = mapped_column(Integer)
     lop_days: Mapped[Decimal] = mapped_column(Numeric(5, 1), default=0, server_default="0")
     lop_amount: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
+    # Deductions applied from the restaurant's payroll settings at generation time (a snapshot: later changes of the settings do not
+    # touch a payslip): [{"code", "label", "amount"}]. net_pay = gross - LOP - deductions_total (revision d2e4f6a8b0c1).
+    deductions: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    deductions_total: Mapped[Decimal] = mapped_column(MONEY, default=0, server_default="0")
     net_pay: Mapped[Decimal] = mapped_column(MONEY)
     status: Mapped[str] = mapped_column(String(10), default="draft", server_default="draft")
     notes: Mapped[str | None] = mapped_column(String(500))

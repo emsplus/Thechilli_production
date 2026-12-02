@@ -546,6 +546,8 @@ def render_bill(db, bill, tz: str, *, columns: int = 42, codepage: str = "pc858"
     if paid < bill.total and getattr(bill, "status", "active") == "active":
         e.two_col("Balance due", fmt_inr_ascii(bill.total - paid), bold=True)
     e.rule()
+    for lbl, amt in R._state_tax_rows(db, bill):
+        e.two_col(lbl, fm(amt) if amt else "")
     pay = R.upi_pay_uri(db, bill)
     if pay:
         e.line("Scan to pay by UPI", "c", True)

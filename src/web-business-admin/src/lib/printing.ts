@@ -80,7 +80,7 @@ export interface OfflineKot { ref: string; where: string; at: string; lines: { q
 export function printOfflineKot(k: OfflineKot) {
   const root = document.createElement("div");
   root.className = "print-area hidden print:block";
-  root.style.cssText = "background:#fff;color:#000;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:6px;width:80mm";
+  root.style.cssText = "background:#fff;color:#000;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:6px;width:var(--slip-w,80mm)";
   const add = (text: string, css = "") => { const d = document.createElement("div"); d.textContent = text; d.style.cssText = css; root.appendChild(d); return d; };
   const rule = () => add("", "border-top:1px dashed #000;margin:4px 0");
   add("KOT", "text-align:center;font:700 26px/1.1 system-ui,sans-serif");

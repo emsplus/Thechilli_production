@@ -1,5 +1,5 @@
 import type { Alert, BillRequest, ChatReply, VoiceAlias, VoiceOrder, ConversationDetail, ConversationSummary, Customer, HistoryBill, } from "./types";
-import type { TableStatus } from "./types";
+import type { TableStatus, HourlySales } from "./types";
 import type { HubPairing, PrintHub, PrintJob, PrinterCodepage, PrinterConfig, PrinterInput } from "./types";
 import type { ManageSummary, Me, RecipeVersion, Role, StaffCreated, StaffInput, StaffMember, RoleDef, RoleInput, PermissionCatalogue, UserOutletAccess, Outlet, OutletInput, OutletPatch } from "./types";
 import { syncBody, type SyncOpBody } from "./syncBody";
@@ -401,6 +401,8 @@ export const api = {
   customerHistory: (id: string) => request<HistoryBill[]>(`/customers/${id}/history`),
   alerts: () => request<Alert[]>("/alerts"),
   chat: (message: string, conversation_id?: string) => post<ChatReply>("/ai/chat", { message, conversation_id }),
+  /** The user pressed Confirm on a change the assistant prepared; the server applies it with the caller's own permission. 409 = already applied. */
+  confirmAiAction: (kind: string, payload: Record<string, unknown>) => post<{ status: "done"; message: string }>("/ai/actions/confirm", { kind, payload }),
   /** Spoken (recording) or typed order -> menu lines + customer for the till's confirm sheet. Nothing is saved. */
   /** `language`: what staff chose to speak (en | hi | pa | auto), a hint for the AI. */
   async voiceOrder(input: { audio: Blob } | { text: string }, language?: string): Promise<VoiceOrder> {
@@ -515,7 +517,7 @@ export const api = {
   features: () => request<import("./types").FeatureAccess[]>("/restaurant/features"),
   /** Owner only: switch granted features on / off. 403 feature_not_entitled when super admin has not granted it; 409 at_least_one_order_type. */
   setFeatures: (features: Record<string, boolean>) => request<import("./types").FeatureAccess[]>("/restaurant/features", { method: "PUT", body: JSON.stringify({ features }) }),
-  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
   /** India GST engine switch (pos-service phase2/gst, owner only). 404/405/501 on servers without it. */
   gstSettings: () => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst"),
   saveGstSettings: (b: { tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> }) => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst", { method: "PUT", body: JSON.stringify(b) }),
@@ -643,6 +645,8 @@ export const api = {
     if (!res.ok) throw await errorFrom(res, "Could not create the PDF");
     return res.blob();
   },
+  /** GET /reports/hourly-sales: the whole range folded into the 24 hours of a day (busiest hour, average per day). */
+  salesByHourOfDay: (from: string, to: string) => request<HourlySales>(`/reports/hourly-sales?from_date=${from}&to_date=${to}`),
   salesByCategory: (from: string, to: string) => request<CategorySales>(`/reports/sales-by-category?from_date=${from}&to_date=${to}`),
   async xSlipBlob(): Promise<Blob> {
     const res = await authedFetch("/reports/x-report/slip.pdf");

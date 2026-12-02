@@ -11,7 +11,7 @@ import { isUnsupported } from "@/lib/roles";
 import { GST_MSG } from "./settings-messages";
 
 /** GET/PUT /restaurant/gst (pos-service phase2/gst, owner only). Absent on older servers: the card then does not render at all. */
-interface GstSettings { tax_mode: "off" | "gst_engine"; config?: { state_code?: string; treatment?: string; restaurant_sac?: string; round_off?: boolean; default_place_of_supply?: string; composition_legend?: string } | null; admin_warning?: string | null }
+interface GstSettings { tax_mode: "off" | "gst_engine"; config?: { state_code?: string; treatment?: string; restaurant_sac?: string; round_off?: boolean; default_place_of_supply?: string; composition_legend?: string; state_tax_percent?: string | number | null; state_tax_label?: string } | null; admin_warning?: string | null }
 const TREATMENTS = ["restaurant_5_no_itc", "restaurant_18_with_itc", "composition", "goods_only"];
 
 export function GstSettingsCard({ canEdit, gstin }: { canEdit: boolean; gstin: string }) {
@@ -40,7 +40,7 @@ export function GstSettingsCard({ canEdit, gstin }: { canEdit: boolean; gstin: s
     if (on && !(cfg.state_code ?? guess)) { setErr(t("needState")); return; }
     setBusy(true);
     try {
-      const r = await api.saveGstSettings({ tax_mode: s.tax_mode, config: on ? { ...cfg, state_code: cfg.state_code ?? guess } : cfg });
+      const r = await api.saveGstSettings({ tax_mode: s.tax_mode, config: on ? { ...cfg, state_code: cfg.state_code ?? guess, state_tax_label: cfg.state_tax_label?.trim() || undefined } : cfg });
       setS(r as GstSettings); toast.success(t("saved"));
     } catch (e) { setErr(e instanceof ApiError ? e.message : t("saveFail")); } finally { setBusy(false); }
   }
@@ -66,6 +66,10 @@ export function GstSettingsCard({ canEdit, gstin }: { canEdit: boolean; gstin: s
               <option value="">{t("posNone")}</option>
               {GST_STATE_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.code} {o.name}</option>)}
           </Select>
+          <Input label="State excise on alcohol (%)" inputMode="decimal" disabled={!canEdit} placeholder="e.g. 20" value={cfg.state_tax_percent == null ? "" : String(cfg.state_tax_percent)}
+            onChange={(e) => set({ state_tax_percent: e.target.value.trim() === "" ? null : e.target.value.trim() })}
+            hint="Dishes with GST rate set to State excise (alcohol) carry no GST. The bill shows this amount as already included in their price. Take the rate from your accountant or state excise office; leave empty to only print that it is included." />
+          <Input label="Name on the bill" disabled={!canEdit} placeholder="Excise" maxLength={20} value={cfg.state_tax_label ?? ""} onChange={(e) => set({ state_tax_label: e.target.value })} />
           <div className="sm:col-span-2"><Switch label={t("round")} hint={t("roundHint")} checked={cfg.round_off ?? true} disabled={!canEdit} onChange={(e) => set({ round_off: e.target.checked })} /></div>
         </div>
       )}

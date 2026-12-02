@@ -13,6 +13,8 @@ from app.schemas.payroll import (
     GenerateMonthOut,
     GeneratePayslipIn,
     MarkPaidIn,
+    PayrollSettingsIn,
+    PayrollSettingsOut,
     PayslipOut,
     SalaryIn,
     SalaryOut,
@@ -22,6 +24,19 @@ from app.services import payroll as svc
 router = APIRouter(tags=["payroll"])
 VIEW_SELF = require_perm(P.PAYROLL_VIEW_SELF)
 MANAGE = require_perm(P.PAYROLL_MANAGE)
+
+
+@router.get("/payroll/settings", response_model=PayrollSettingsOut)
+def get_settings(p: Principal = Depends(MANAGE), db: Session = Depends(get_db)):
+    """The deduction rules (PF, ESI ... as the owner's accountant says) every new payslip applies."""
+    return svc.get_settings(db, p)
+
+
+@router.put("/payroll/settings", response_model=PayrollSettingsOut)
+def put_settings(data: PayrollSettingsIn, p: Principal = Depends(MANAGE), db: Session = Depends(get_db)):
+    """Replaces the whole list. Applies to payslips generated afterwards; a draft picks them up when it is generated again, a finalized
+    payslip never changes."""
+    return svc.set_settings(db, p, data)
 
 
 @router.post("/payroll/salaries/{user_id}", response_model=SalaryOut, status_code=201)

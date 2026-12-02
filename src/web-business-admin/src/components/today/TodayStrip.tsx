@@ -30,7 +30,7 @@ interface DayOrders { orders_created_by_status: Record<string, number>; billed_o
  *  restaurant's own now, not run past it or stop short of it. */
 function localHour(timeZone: string | undefined): number {
   const tz = timeZone || "Asia/Kolkata";
-  try { return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hour12: false }).format(new Date())) % 24; }
+  try { return Number(new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "2-digit", hour12: false }).format(new Date())) % 24; }
   catch { return new Date().getHours(); }
 }
 

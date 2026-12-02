@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.services import tax
 
 MODE_ON = "gst_engine"
+STATE_TAX_CODE = "state_tax"  # menu_items.gst_rate_code of an alcohol dish: no GST, excise included in the price
 ADMIN_WARNING = ("GST rates and treatment are pending CA verification: the tax engine's rates, treatments, rounding and "
                  "credit-note rules are engineering defaults, not tax advice. Do not rely on these invoices for GST "
                  "returns until a CA has signed off (docs/GST_INTEGRATION.md).")
@@ -91,6 +92,11 @@ class GstConfig(BaseModel):
     rates: dict[str, Decimal] | None = None                    # None = the engine's default rate table
     default_place_of_supply: str | None = None                 # None = bills without a customer state are REFUSED
     composition_legend: str = Field(default=DEFAULT_COMPOSITION_LEGEND, max_length=200)
+    # State excise (the levy on alcohol) (outside GST), INCLUDED in the menu price. A dish with gst_rate_code "state_tax" gets no GST and the
+    # bill shows the excise part of its price (price * p / (100 + p)) as an information line; totals and GST figures do not change.
+    # None = the rate is not configured (the bill then only says the VAT is included). The rate is the restaurant's own setting.
+    state_tax_percent: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    state_tax_label: str = Field(default="Excise", min_length=1, max_length=20)
 
     @field_validator("state_code", "default_place_of_supply")
     @classmethod
@@ -248,8 +254,13 @@ def compute(cfg: GstConfig, seller_gstin: str | None, specs: list[tuple], *, sc_
     lines = []
     for i, (desc, qty, price, item, item_id) in enumerate(specs):
         code = (getattr(item, "gst_rate_code", None) or None)
+        supply = getattr(item, "supply_type", None) or "restaurant"
+        if code == STATE_TAX_CODE:
+            # alcohol is outside GST: the engine sees a no-tax line (a "restaurant" line would take the treatment's rate and ignore
+            # the code, so it is an "other" supply); the bill shows the excise included in its price
+            code, supply = "none", "other"
         extra = {"discount": ld[i]} if ld is not None and ld[i] else {}
-        lines.append(E.LineIn(desc, qty, to_paise(price), getattr(item, "supply_type", None) or "restaurant", code,
+        lines.append(E.LineIn(desc, qty, to_paise(price), supply, code,
                               getattr(item, "hsn", None) or None, str(item_id) if item_id else None,
                               allow_no_tax=(code == "none"), **extra))
     ch = [E.ChargeIn(kind, to_paise(c[1]), c[2], c[3] if len(c) > 3 else None, allow_no_tax=c[2] == "none")
@@ -392,3 +403,27 @@ def preview_extras(inv: tax.Invoice) -> dict:
     if getattr(inv, "gst", None) is None:
         return {}
     return {"round_off": inv.round_off, "place_of_supply": inv.place_of_supply, "document_type": inv.document_type}
+
+
+def state_tax_rows(db, bill, restaurant=None) -> list[tuple[str, Decimal]]:
+    """Information rows for the printed bill: the excise included in the price of its alcohol dishes. [] when the bill has no
+    such dish. Reads the bill's lines and their menu items only; never touches totals, GST or stored tax figures."""
+    from app.models.core import MenuItem, Restaurant
+    if db is None:
+        return []
+    ids = {l.item_id for l in bill.lines if getattr(l, "item_id", None)}
+    if not ids:
+        return []
+    tax_ids = {i.id for i in db.scalars(select(MenuItem).where(MenuItem.id.in_(ids))) if getattr(i, "gst_rate_code", None) == STATE_TAX_CODE}
+    if not tax_ids:
+        return []
+    rest = restaurant or db.get(Restaurant, bill.restaurant_id)
+    cfg = GstConfig.model_validate(rest.gst_config) if rest is not None and rest.gst_config else None
+    pct = cfg.state_tax_percent if cfg else None
+    label = cfg.state_tax_label if cfg else "Excise"
+    if pct is None:
+        return [(f"{label} included in alcohol price", Decimal("0"))]  # rate not configured: say it is included, no amount
+    base = sum((l.gross_amount if getattr(l, "gross_amount", None) is not None else l.line_total
+                for l in bill.lines if getattr(l, "item_id", None) in tax_ids), Decimal("0"))
+    part = (base * pct / (Decimal(100) + pct)).quantize(PAISA, ROUND_HALF_UP)
+    return [(f"{label} {pct.normalize():f}% incl. on alcohol", part)]

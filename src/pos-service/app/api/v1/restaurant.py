@@ -6,7 +6,7 @@ from app.api.deps import current_principal, P, Principal, require_perm
 from app.core.db import get_db
 from app.models.core import Restaurant
 from app.schemas.common import BusinessTypesIn, FeatureAccessOut, FeaturesIn, RestaurantIn, RestaurantOut
-from app.services import audit, business_type, entitlements, feature_access, gst, manage
+from app.services import audit, business_type, entitlements, feature_access, gst, manage, thermal
 
 router = APIRouter(tags=["restaurant"])
 
@@ -14,6 +14,7 @@ router = APIRouter(tags=["restaurant"])
 def restaurant_out(db: Session, p: Principal, r: Restaurant | None = None) -> RestaurantOut:
     out = RestaurantOut.model_validate(r or db.get(Restaurant, p.restaurant_id))
     out.business_types, out.capabilities = business_type.for_restaurant(db, p.restaurant_id, p.outlet_id)
+    out.slip_width_effective_mm = thermal.width_mm_of(db, p.restaurant_id, p.outlet_id, "counter")
     e = entitlements.current(p.restaurant_id)
     if e is not None:
         out.entitlement_warning = e.warning or ("suspended" if e.suspended else None)

@@ -56,11 +56,12 @@ export const reasonText = (r: AskReason): string =>
         : "pick the right dish";
 
 /** What still stops "Add to order", in words (the sheet lists them; the button says the first one). */
-export function blockers(lines: { ask?: boolean; heard: string; itemId: string; veto?: "veg" }[], nameOf: (id: string) => string, soldOut: (id: string) => boolean): string[] {
+export function blockers(lines: { ask?: boolean; heard: string; itemId: string; veto?: "veg" | "nonveg" }[], nameOf: (id: string) => string, soldOut: (id: string) => boolean): string[] {
   const out: string[] = [];
   for (const l of lines) {
     if (l.ask) out.push(`Choose the dish for “${l.heard}”`);
     else if (l.veto === "veg") out.push(vegText(nameOf(l.itemId)));
+    else if (l.veto === "nonveg") out.push(nonVegText(nameOf(l.itemId)));
     else if (soldOut(l.itemId)) out.push(`${nameOf(l.itemId)} is sold out: choose another dish or drop it`);
   }
   return out;
@@ -94,9 +95,11 @@ export function understoodBy(source: Source, modelUsed: boolean | undefined, aiI
 // phrase that matched nothing stay on the sheet; a table to choose, a busy table or a bill that cannot take dishes hold the
 // whole order (they decide where the dishes go); a spoken command keeps its own confirm tap ("done" never runs one).
 /** Veg only is on at the counter and the dish is not veg: never added by voice unless staff tap "Add anyway" (owner, 2026-11-02). */
+/** Non-veg only is on at the counter and the dish is not non-veg: same rule as Veg only. */
+export const nonVegText = (name: string) => `${name} is not non-veg and Non-veg only is on: tap “Add anyway” or drop it`;
 export const vegText = (name: string) => `${name} is non-veg and Veg only is on: tap “Add anyway” or drop it`;
 export interface DoneState {
-  lines: { ask?: boolean; heard: string; itemId: string; qty: number; issues: string[]; veto?: "veg" }[];
+  lines: { ask?: boolean; heard: string; itemId: string; qty: number; issues: string[]; veto?: "veg" | "nonveg" }[];
   /** Phrases that matched no dish and are still waiting for a pick or a drop. */
   unmatched: string[];
   /** The table said (e.g. "3") fits several tables and none is chosen yet. */
@@ -119,6 +122,7 @@ export function doneHolds(d: DoneState, nameOf: (id: string) => string, soldOut:
   const add = (say: string, whole = false) => out.push({ say, reason: say.charAt(0).toUpperCase() + say.slice(1), blocksAdd: true, whole });
   for (const l of d.lines) if (l.ask) add(`choose the dish for “${l.heard}”`);
   for (const l of d.lines) if (!l.ask && l.veto === "veg") add(`choose “Add anyway” for ${nameOf(l.itemId)} (non-veg, Veg only is on) or drop it`);
+  for (const l of d.lines) if (!l.ask && l.veto === "nonveg") add(`choose “Add anyway” for ${nameOf(l.itemId)} (not non-veg, Non-veg only is on) or drop it`);
   for (const l of d.lines) if (!l.ask && !l.veto && soldOut(l.itemId)) add(`choose another dish for ${nameOf(l.itemId)}, it is sold out`);
   for (const u of d.unmatched) add(`pick a dish for “${u}” or drop it`);
   if (d.tableAmbiguous) add(`choose the table for “${d.tableAmbiguous}”`, true);

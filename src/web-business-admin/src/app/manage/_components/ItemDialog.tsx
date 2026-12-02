@@ -174,6 +174,7 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
         <Select label="GST rate" hint="Restaurant default suits most dishes (5% for restaurant service). Confirm with your accountant." value={gst} onChange={(e) => setGst(e.target.value)}>
           <option value="">Restaurant default{cfg?.rates.find((r) => r.code === "standard") ? ` (${Number(cfg.rates.find((r) => r.code === "standard")!.rate_percent)}%)` : ""}</option>
           {["gst_0", "gst_5", "gst_12", "gst_18", "gst_28"].map((c) => <option key={c} value={c}>GST {c.slice(4)}%</option>)}
+          <option value="state_tax">State excise (alcohol, no GST)</option>
         </Select>
 
         <fieldset className="space-y-3">

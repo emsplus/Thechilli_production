@@ -102,6 +102,7 @@ export function offerSummary(o: Pick<Offer, "kind" | "value" | "scope" | "target
 export function gstRateText(item: { gst_rate_code?: string | null }, rates: { code: string; rate_percent: string }[] | undefined): string | null {
   const code = item.gst_rate_code;
   if (code === "none") return "No GST";
+  if (code === "state_tax") return "State excise (no GST)";
   const m = code ? /(\d+(?:\.\d+)?)/.exec(code) : null;
   if (m) return `GST ${Number(m[1])}%`;
   const std = rates?.find((r) => r.code === "standard");
@@ -135,4 +136,7 @@ export const FOOD_LABEL: Record<FoodKind, string> = { veg: "Veg", nonveg: "Non-v
 export const cleanDescription = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** "Veg only" at the counter: egg and unmarked dishes are not veg (a guest asking for veg must never get an unknown). */
+/** "Non-veg only" at the counter: non-veg and egg dishes (eggs are non-vegetarian by Indian custom); veg and unmarked dishes are not. */
+export const isNonVegOnlyMatch = (item: { is_veg?: boolean | null; food_type?: string | null }): boolean => { const k = vegOf(item); return k === "nonveg" || k === "egg"; };
+
 export const isVegOnlyMatch = (item: { is_veg?: boolean | null; food_type?: string | null }): boolean => vegOf(item) === "veg";

@@ -17,6 +17,10 @@ export interface Restaurant {
   bill_amend_days?: number;
   /** Kitchen lateness target in minutes (5-120, default 15), stored per restaurant by pos-service. */
   kitchen_target_minutes?: number;
+  /** Paper width of the thermal bill / KOT slips in mm (58 or 80, default 80); the browser print area follows it. */
+  slip_width_mm?: 58 | 80;
+  /** The width actually used: from the outlet's printer columns (32 = 58 mm), else `slip_width_mm`. */
+  slip_width_effective_mm?: 58 | 80;
   /** Kitchen status tracking (pos-service docs/KOT_ONLY_KITCHEN.md): "kot_only" (default) or "track" (Preparing / Ready / Served). */
   kitchen_status_mode?: "kot_only" | "track";
   /** KOT-only kitchen screen: a ticket stays in the live list this many minutes (5-120, default 20), then moves to "Earlier tickets". */
@@ -211,9 +215,11 @@ export interface HistoryBill { invoice_number: string; finalized_at: string; tot
 export interface Alert { id: string; kind: string; item_id: string; status: string; message: string; balance: string; created_at: string; resolved_at: string | null }
 /** A PDF the assistant prepared: `url` is an API-relative path (`/api/v1/reports/pdf?...`) fetched with the session, never a plain link. */
 export interface ChatAttachment { kind: string; title: string; from: string; to: string; filename: string; url: string }
-export interface ChatReply { conversation_id: string; answer: string; tools_used: { name: string; args: Record<string, unknown> | null; metric: string | null; data_complete: boolean | null; error: string | null }[]; attachments?: ChatAttachment[] }
+/** A change the assistant PREPARED (stock, recipe, menu): nothing is saved until the user confirms it (POST /ai/actions/confirm). */
+export interface AiProposal { kind: string; summary: string; payload: Record<string, unknown> }
+export interface ChatReply { conversation_id: string; answer: string; proposals?: AiProposal[]; tools_used: { name: string; args: Record<string, unknown> | null; metric: string | null; data_complete: boolean | null; error: string | null }[]; attachments?: ChatAttachment[] }
 export interface ConversationSummary { id: string; title: string; created_at: string }
-export interface ConversationDetail extends ConversationSummary { messages: { role: "user" | "model"; content: string; tool_calls: ChatReply["tools_used"] | null; attachments?: ChatAttachment[]; created_at: string }[] }
+export interface ConversationDetail extends ConversationSummary { messages: { role: "user" | "model"; content: string; tool_calls: ChatReply["tools_used"] | null; attachments?: ChatAttachment[]; proposals?: AiProposal[]; created_at: string }[] }
 
 export type MovementKind = "purchase" | "sale" | "adjustment" | "wastage" | "count" | "purchase_return" | "expiry_writeoff";
 export interface MovementSource {
@@ -450,3 +456,7 @@ export interface StaffCredentials { full_name: string; restaurant_code: string; 
 
 /** One row of GET /restaurant/features (Manage > Features): `granted` = super admin allows it, `switched_on` = the owner's switch, `available` = both. */
 export interface FeatureAccess { code: string; label: string; group: "order_types" | "billing" | "modules"; group_label: string; description: string; granted: boolean; switched_on: boolean; available: boolean }
+
+/** GET /reports/hourly-sales: 24 rows (hour 0-23, restaurant-local), totals, the busiest hour. */
+export interface HourlySalesRow { hour: number; bills: number; gross_total: string; avg_bills_per_day: number | string; avg_gross_per_day: string }
+export interface HourlySales { hours: HourlySalesRow[]; totals: { bills: number; gross_total: string }; peak_hour: number | null; days: number; currency: string }

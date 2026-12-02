@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import Date, String, case, cast, exists, func, select, true
+from sqlalchemy import Date, Integer, String, case, cast, exists, func, select, true
 from sqlalchemy.orm import Session
 
 from app.models.core import (
@@ -122,6 +122,34 @@ def daily_sales(c: Ctx, d_from: date, d_to: date) -> dict:
             "payments_by_method": pm,
             "note": "Sales are by SALE date in the restaurant's local time; a corrected bill counts as its current version at its original date (so a correction restates that day). The end-of-day Z report is by posting time and shows corrections in the period they were made. subtotal = total excl. tax; "
                     "gross_total = what customers paid (incl. tax and service charge); net_total = gross_total - refunds."}
+
+
+def hourly_buckets(rows, days: int) -> dict:
+    """[(hour 0-23, bills, gross)] -> the 24 hourly rows (zeros where nothing sold), totals and the busiest hour. `days` = the days
+    in the range (for the per-day average)."""
+    by = {int(h): (int(n or 0), _f(tot)) for h, n, tot in rows}
+    hours = []
+    for h in range(24):
+        n, tot = by.get(h, (0, Z))
+        hours.append({"hour": h, "bills": n, "gross_total": tot, "avg_bills_per_day": round(n / days, 2) if days else 0,
+                      "avg_gross_per_day": (tot / days).quantize(Decimal("0.01")) if days else Z})
+    totals = {"bills": sum(x["bills"] for x in hours), "gross_total": sum((x["gross_total"] for x in hours), Z)}
+    busiest = max(hours, key=lambda x: (x["gross_total"], x["bills"])) if totals["bills"] else None
+    return {"hours": hours, "totals": totals, "peak_hour": busiest["hour"] if busiest else None, "days": days}
+
+
+def hourly_sales(c: Ctx, d_from: date, d_to: date) -> dict:
+    """Sales by the hour of the day (restaurant-local time of the sale) over the range: bills and what customers paid, plus the
+    per-day average, so a busy hour shows at a glance. Voided bills are not counted (same rule as daily_sales)."""
+    start, end = c.window(d_from, d_to)
+    hour = cast(func.extract("hour", func.timezone(c.tz, Bill.sale_at)), Integer)
+    rows = c.db.execute(select(hour, func.count(Bill.id), func.sum(Bill.total))
+                        .where(Bill.restaurant_id == c.rid, c.sc(Bill), Bill.status == "active", Bill.sale_at >= start, Bill.sale_at < end)
+                        .group_by(hour).order_by(hour)).all()
+    days = (d_to - d_from).days + 1
+    return {**c.meta("hourly_sales", d_from, d_to), **hourly_buckets(rows, days),
+            "note": "By the hour the bill was SALE-dated in the restaurant's local time. gross_total = what customers paid (incl. tax and service charge); "
+                    "refunds are not subtracted."}
 
 
 def voided_bills(c: Ctx, start: datetime, end: datetime) -> dict:
