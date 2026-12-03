@@ -19,7 +19,14 @@ import { AUTH_MSG } from "@/components/auth/messages";
 import { fieldError } from "@/components/auth/validation";
 import { landingFor, type NavRole } from "@/components/shell/nav-model";
 
-const schema = z.object({ email: z.string().trim().email("Enter a valid email"), password: z.string().min(1, "Password required") });
+// The first field takes an email, or a mobile number (then the restaurant code is asked too: a mobile number is only unique inside one restaurant).
+const isMobile = (v: string) => !v.includes("@");
+const schema = z.object({
+  email: z.string().trim().min(1, "Enter your email or mobile number").refine(
+    (v) => (isMobile(v) ? /^\+?\d[\d\s-]{6,17}$/.test(v) : z.string().email().safeParse(v).success), "Enter a valid email or mobile number"),
+  password: z.string().min(1, "Password required"),
+});
+const CODE_KEY = "pos.restaurantCode"; // same key as the staff sign-in page
 type Login = z.infer<typeof schema>;
 
 function friendly(e: unknown, t: (key: string) => string): string {
@@ -56,7 +63,11 @@ export default function LoginPage() {
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const { register, handleSubmit, setValue, getValues, formState: { errors, isSubmitting } } = useForm<Login>({ resolver: zodResolver(schema) });
+  const [code, setCode] = useState("");
+  const { register, handleSubmit, setValue, getValues, watch, formState: { errors, isSubmitting } } = useForm<Login>({ resolver: zodResolver(schema) });
+  const typed = (watch("email") ?? "").trim();
+  const byMobile = typed.length > 0 && isMobile(typed);
+  useEffect(() => { try { const c = localStorage.getItem(CODE_KEY); if (c) void Promise.resolve().then(() => setCode(c)); } catch { /* ignore */ } }, []);
   // Remember me keeps only the email on this device (never the password or a token).
   const remembered = useRememberedEmail("pos.rememberEmail");
   useEffect(() => { if (remembered.email && !getValues("email")) setValue("email", remembered.email); }, [remembered.email, getValues, setValue]);
@@ -84,6 +95,20 @@ export default function LoginPage() {
 
   async function submit(d: Login) {
     setError(null);
+    if (isMobile(d.email.trim())) {
+      const c = code.trim().toUpperCase();
+      if (!c) { setError("Enter your restaurant code to sign in with a mobile number."); return; }
+      try {
+        const r = await api.loginWithCode(c, d.email.trim(), d.password);
+        if (r.password_change_required) { router.replace("/staff-login"); return; } // a one-time password is replaced on that page
+        auth.set(r);
+        try { localStorage.setItem(CODE_KEY, c); } catch { /* ignore */ }
+      } catch (e) { setError(e instanceof ApiError && e.status === 401 ? "The restaurant code, mobile number or password is wrong." : friendly(e, t)); return; }
+      let role: NavRole = null;
+      try { role = (await api.me()).role; } catch { /* offline or slow: counter */ }
+      router.replace(takeReturnTo() ?? landingFor(role));
+      return;
+    }
     try { auth.set(await api.login(d.email, d.password)); }
     catch (e) {
       const restaurants = restaurantsOf(e);
@@ -135,7 +160,8 @@ export default function LoginPage() {
     >
       {error && <Notice tone="danger">{error}</Notice>}
       <form noValidate method="post" onSubmit={handleSubmit(submit)}>
-        <Input variant="pill" icon={icons.mail} label={t("email")} type="email" inputMode="email" autoComplete="username" placeholder="you@example.com" error={fieldError(t, errors.email?.message)} {...register("email")} />
+        <Input variant="pill" icon={icons.mail} label="Email or mobile number" type="text" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="you@example.com or 98XXXXXXXX" error={fieldError(t, errors.email?.message)} {...register("email")} />
+        {byMobile && <Input variant="pill" label="Restaurant code" autoComplete="organization" autoCapitalize="characters" spellCheck={false} maxLength={8} placeholder="e.g. K7M3QX" hint="Ask your owner or manager for the code (Manage > Restaurant)." value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} data-testid="login-restaurant-code" />}
         <PasswordInput variant="pill" label={t("password")} autoComplete="current-password" placeholder={t("passwordPlaceholder")} error={fieldError(t, errors.password?.message)} {...register("password")} />
         <div className="ch-auth__row">
           <Checkbox label={t("rememberMe")} checked={remembered.remember} onChange={(e) => remembered.setRemember(e.target.checked)} />
