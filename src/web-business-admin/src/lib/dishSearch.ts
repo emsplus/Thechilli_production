@@ -69,3 +69,22 @@ export function searchDishes<T extends { name: string }>(items: T[], query: stri
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map((x) => x.it);
 }
+
+/**
+ * Search by the POS quick-code (the number on a dish card, docs/MENU_QUICK_CODES.md). Returns null when the query is not
+ * only digits (then the normal name search applies). "7" and "07" both find dish 07; the dishes whose code merely starts
+ * with the typed digits (1 -> 10..19) follow, in menu order.
+ */
+export function searchByCode<T extends { id: string }>(items: T[], query: string, codeOf: Map<string, string>): T[] | null {
+  const q = query.trim();
+  if (!/^\d+$/.test(q)) return null;
+  const n = Number(q);
+  const exact: T[] = [], prefix: T[] = [];
+  for (const it of items) {
+    const code = codeOf.get(it.id);
+    if (!code) continue;
+    if (Number(code) === n) exact.push(it);
+    else if (code.startsWith(q) || String(Number(code)).startsWith(String(n))) prefix.push(it);
+  }
+  return [...exact, ...prefix];
+}

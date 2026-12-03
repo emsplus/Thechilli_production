@@ -13,7 +13,7 @@ import { sumMoney } from "@/lib/money";
 import type { Category, MenuItem } from "@/lib/types";
 import type { ModifierGroup } from "@/lib/extras";
 import { defaultSelection, groupsFor, selectionValid } from "@/lib/modifiers";
-import { searchDishes } from "@/lib/dishSearch";
+import { searchByCode, searchDishes } from "@/lib/dishSearch";
 import { isNonVegOnlyMatch, isVegOnlyMatch, vegOf } from "@/lib/menuAdmin";
 import { useNonVegOnly } from "@/lib/nonVegOnly";
 import { useVegOnly } from "@/lib/vegOnly";
@@ -158,7 +158,7 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
   ], [cats, pool.length, counts]);
   // Search covers the whole (veg-filtered) menu with Hinglish / Hindi / fuzzy matching and short codes (C-15).
   const soldOutItems = useMemo(() => (isSoldOut ? pool.filter(isSoldOut) : []), [pool, isSoldOut]);
-  const shown = useMemo(() => (q.trim() ? searchDishes(pool, q) : pool.filter((i) => cat === "all" || i.category_id === cat)), [pool, cat, q]);
+  const shown = useMemo(() => (q.trim() ? (searchByCode(pool, q, codeOf) ?? searchDishes(pool, q)) : pool.filter((i) => cat === "all" || i.category_id === cat)), [pool, cat, q, codeOf]);
 
   // Stable handlers: the memoised tiles never re-render because a parent re-rendered.
   // One tap adds the dish (with its default choices when it has modifier groups); the picker opens only for a real choice.
@@ -234,7 +234,7 @@ export function MenuPanel({ cats, items, groups = [], loading, error, locked, lo
               <div className="flex flex-wrap gap-2">
               <div className="relative min-w-[11rem] flex-1">
                 <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-[1.15rem] -translate-y-1/2 text-fg-subtle" />
-                <input ref={search} aria-label="Search menu" type="search" placeholder="Search dishes" value={q} onChange={(e) => setQ(e.target.value)}
+                <input ref={search} aria-label="Search menu" type="search" placeholder="Search dishes or number" value={q} onChange={(e) => setQ(e.target.value)}
                   className="h-12 w-full rounded-2xl border border-border bg-surface pl-11 pr-20 text-[0.95rem] text-fg shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--ring)_25%,transparent)] [&::-webkit-search-cancel-button]:hidden" />
                 {q ? (
                   <IconButton label="Clear search" icon={<X aria-hidden />} onClick={() => { setQ(""); search.current?.focus(); }} className="absolute right-1 top-1/2 -translate-y-1/2" />

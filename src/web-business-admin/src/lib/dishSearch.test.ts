@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dishScore, searchDishes } from "./dishSearch";
+import { dishScore, searchByCode, searchDishes } from "./dishSearch";
 
 const menu = ["Paneer Tikka", "Palak Paneer", "Chicken Biryani", "Mutton Biryani", "Masala Chai", "Butter Chicken", "Garlic Naan", "Butter Naan", "Filter Coffee", "Dal Makhani"].map((name) => ({ name }));
 const names = (q: string) => searchDishes(menu, q).map((x) => x.name);
@@ -24,5 +24,27 @@ describe("dish search (C-15)", () => {
     expect(names("tikka")).toEqual(["Paneer Tikka"]);
     expect(names("pizza")).toEqual([]);
     expect(dishScore("Masala Chai", "")).toBe(0);
+  });
+});
+
+describe("search by POS quick-code (the number on the card)", () => {
+  const dishes = Array.from({ length: 25 }, (_, i) => ({ id: `d${i + 1}` }));
+  const codeOf = new Map(dishes.map((d, i) => [d.id, String(i + 1).padStart(2, "0")]));
+  const ids = (q: string) => (searchByCode(dishes, q, codeOf) ?? []).map((d) => d.id);
+  it("is not a code search for words or mixed text", () => {
+    expect(searchByCode(dishes, "paneer", codeOf)).toBeNull();
+    expect(searchByCode(dishes, "7up", codeOf)).toBeNull();
+    expect(searchByCode(dishes, "", codeOf)).toBeNull();
+  });
+  it("finds the dish with that number, with or without the leading zero", () => {
+    expect(ids("7")[0]).toBe("d7");
+    expect(ids("07")).toEqual(["d7"]);
+    expect(ids("12")).toEqual(["d12"]);
+  });
+  it("lists codes that start with the typed digits after the exact one", () => {
+    expect(ids("1")).toEqual(["d1", "d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19"]);
+  });
+  it("finds nothing for a number past the menu", () => {
+    expect(ids("99")).toEqual([]);
   });
 });
