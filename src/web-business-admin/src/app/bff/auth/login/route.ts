@@ -38,6 +38,8 @@ export async function POST(req: NextRequest) {
   // A one-time password signs in but must be replaced first: the page asks for a new one.
   const mustChange = (r.body as { password_change_required?: unknown }).password_change_required === true;
   const res = json(200, { ...grant(r.body), ...(mustChange ? { password_change_required: true } : {}) });
-  setSession(req, res, r.body, false);
+  // "Remember me" off ({ remember: false }) = the session ends when the browser closes. Anything else (the staff sign-in page, older
+  // clients) keeps the 30-day cookies; the API itself limits owner / manager sessions to their idle hours.
+  setSession(req, res, r.body, false, b?.remember !== false);
   return res;
 }

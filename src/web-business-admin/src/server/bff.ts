@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AT_COOKIE, BFF_PATH, CSRF_HEADER, HINT_COOKIE, RT_COOKIE, SESSION_MAX_AGE, decodeHint, encodeHint, jwtClaims } from "@/lib/session-cookie";
+import { AT_COOKIE, BFF_PATH, CSRF_HEADER, HINT_COOKIE, KEEP_COOKIE, RT_COOKIE, SESSION_MAX_AGE, decodeHint, encodeHint, jwtClaims } from "@/lib/session-cookie";
 
 /**
  * Token exchange for the browser (BFF). The browser never holds the refresh token: these handlers call pos-service, keep
@@ -146,22 +146,30 @@ export function grant(pair: TokenPair) {
   return { access_token: pair.access_token, token_type: "bearer", expires_in: expiresIn };
 }
 
-/** Stores a new pair in the cookies. `sid` survives refreshes (one session id per sign-in); a new sign-in gets a new one. */
-export function setSession(req: NextRequest, res: NextResponse, pair: TokenPair, keepSid: boolean) {
+/** Whether this browser asked to stay signed in: the choice made at sign-in, kept in an httpOnly marker. No marker = an older session = yes. */
+export const keepsSignedIn = (req: NextRequest) => req.cookies.get(KEEP_COOKIE)?.value !== "0";
+
+/**
+ * Stores a new pair in the cookies. `sid` survives refreshes (one session id per sign-in); a new sign-in gets a new one.
+ * `persist` false makes the long-lived cookies session cookies: they end when the browser closes ("Remember me" left off).
+ */
+export function setSession(req: NextRequest, res: NextResponse, pair: TokenPair, keepSid: boolean, persist = true) {
   const secure = cookieSecurity(reqFacts(req)) === true;
   const base = { httpOnly: true, secure, sameSite: "strict" as const, path: BFF_PATH };
   const c = jwtClaims(pair.access_token);
   const atAge = c?.exp ? Math.max(1, Math.round(c.exp - Date.now() / 1000)) : Math.max(60, pair.expires_in ?? 1800);
-  res.cookies.set(RT_COOKIE, pair.refresh_token, { ...base, maxAge: SESSION_MAX_AGE });
+  const life = persist ? { maxAge: SESSION_MAX_AGE } : {}; // no maxAge = a session cookie
+  res.cookies.set(RT_COOKIE, pair.refresh_token, { ...base, ...life });
+  res.cookies.set(KEEP_COOKIE, persist ? "1" : "0", { ...base, ...life });
   res.cookies.set(AT_COOKIE, pair.access_token, { ...base, maxAge: atAge });
   const prev = keepSid ? decodeHint(req.cookies.get(HINT_COOKIE)?.value) : null;
   const hint = encodeHint({ sid: prev?.sid ?? newSid(), rid: c?.rid ?? null, sub: c?.sub ?? null });
-  res.cookies.set(HINT_COOKIE, hint, { httpOnly: false, secure, sameSite: "strict", path: "/", maxAge: SESSION_MAX_AGE });
+  res.cookies.set(HINT_COOKIE, hint, { httpOnly: false, secure, sameSite: "strict", path: "/", ...life });
 }
 
 export function clearSession(req: NextRequest, res: NextResponse) {
   const secure = cookieSecurity(reqFacts(req)) === true;
-  for (const [name, path, httpOnly] of [[RT_COOKIE, BFF_PATH, true], [AT_COOKIE, BFF_PATH, true], [HINT_COOKIE, "/", false]] as const) {
+  for (const [name, path, httpOnly] of [[RT_COOKIE, BFF_PATH, true], [AT_COOKIE, BFF_PATH, true], [KEEP_COOKIE, BFF_PATH, true], [HINT_COOKIE, "/", false]] as const) {
     res.cookies.set(name, "", { httpOnly, secure, sameSite: "strict", path, maxAge: 0 });
   }
 }

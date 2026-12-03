@@ -14,6 +14,9 @@
 export const RT_COOKIE = "pos_rt";
 export const AT_COOKIE = "pos_at";
 export const HINT_COOKIE = "pos_session";
+/** httpOnly marker of the sign-in choice: "1" = keep me signed in (30-day cookies), "0" = until the browser closes. Missing (a session from
+ *  before this marker existed) is treated as "1" so nobody is signed out by the update. Not a credential. */
+export const KEEP_COOKIE = "pos_keep";
 export const BFF_PATH = "/bff/auth";
 /** Custom header every BFF call must carry: a cross-site form or `fetch` cannot add it without a CORS preflight, which is never granted. */
 export const CSRF_HEADER = "x-pos-csrf";

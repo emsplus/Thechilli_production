@@ -37,6 +37,62 @@ const cookie = (res: Response, name: string) => setCookies(res).find((c) => c.st
 beforeEach(() => { vi.stubEnv("POS_API_URL", "http://api.test/api/v1"); vi.stubEnv("SESSION_COOKIE_SECURE", ""); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+describe("keep me signed in", () => {
+  const MONTH = String(30 * 24 * 3600);
+  const hasLife = (c: string | undefined) => /Max-Age=\d+/i.test(c ?? "") || /Expires=/i.test(c ?? "");
+
+  it("remember: true (or nothing sent, as the staff sign-in page does) gives 30-day cookies", async () => {
+    for (const extra of [{ remember: true }, {}]) {
+      mockUpstream({ status: 200, body: { access_token: at(), refresh_token: "RT-1" } });
+      const res = await login(req("/bff/auth/login", { email: "a@x.in", password: "supersecret123", ...extra }));
+      expect(cookie(res, "pos_rt")).toContain(`Max-Age=${MONTH}`);
+      expect(cookie(res, "pos_session")).toContain(`Max-Age=${MONTH}`);
+      expect(cookie(res, "pos_keep")).toMatch(/^pos_keep=1/);
+      expect(upstreamCalls[0].body).toEqual({ email: "a@x.in", password: "supersecret123" }); // the flag never goes to the API
+    }
+  });
+
+  it("remember: false gives session cookies that end when the browser closes", async () => {
+    mockUpstream({ status: 200, body: { access_token: at(), refresh_token: "RT-1" } });
+    const res = await login(req("/bff/auth/login", { email: "a@x.in", password: "supersecret123", remember: false }));
+    expect(res.status).toBe(200);
+    expect(hasLife(cookie(res, "pos_rt"))).toBe(false);
+    expect(hasLife(cookie(res, "pos_session"))).toBe(false);
+    expect(cookie(res, "pos_keep")).toMatch(/^pos_keep=0/);
+    expect(cookie(res, "pos_rt")).toMatch(/HttpOnly/i); // still not readable by scripts
+  });
+
+  it("the staff code sign-in honours remember: false too", async () => {
+    mockUpstream({ status: 200, body: { access_token: at(), refresh_token: "RT-1" } });
+    const res = await login(req("/bff/auth/login", { restaurant_code: "ABC123", identifier: "9876543210", password: "supersecret123", remember: false }));
+    expect(hasLife(cookie(res, "pos_rt"))).toBe(false);
+  });
+
+  it("a refresh keeps the choice: a session sign-in stays a session, a kept one stays kept", async () => {
+    const old = at(600);
+    mockUpstream({ status: 200, body: { access_token: at(), refresh_token: "RT-2" } }, { status: 200, body: { access_token: at(), refresh_token: "RT-3" } });
+    const session = await refresh(req("/bff/auth/refresh", { rejected: old.slice(-16) }, { cookies: { pos_rt: "RT-1", pos_at: old, pos_keep: "0" } }));
+    expect(hasLife(cookie(session, "pos_rt"))).toBe(false);
+    expect(cookie(session, "pos_keep")).toMatch(/^pos_keep=0/);
+    const kept = await refresh(req("/bff/auth/refresh", { rejected: old.slice(-16) }, { cookies: { pos_rt: "RT-1", pos_at: old, pos_keep: "1" } }));
+    expect(cookie(kept, "pos_rt")).toContain(`Max-Age=${MONTH}`);
+  });
+
+  it("a session from before the marker existed stays kept (nobody is signed out by the update)", async () => {
+    const old = at(600);
+    mockUpstream({ status: 200, body: { access_token: at(), refresh_token: "RT-2" } });
+    const res = await refresh(req("/bff/auth/refresh", { rejected: old.slice(-16) }, { cookies: { pos_rt: "RT-1", pos_at: old } }));
+    expect(cookie(res, "pos_rt")).toContain(`Max-Age=${MONTH}`);
+    expect(cookie(res, "pos_keep")).toMatch(/^pos_keep=1/);
+  });
+
+  it("sign-out clears the marker as well", async () => {
+    mockUpstream({ status: 204 });
+    const res = await logout(req("/bff/auth/logout", {}, { cookies: { pos_rt: "RT", pos_keep: "1" } }));
+    expect(cookie(res, "pos_keep")).toMatch(/Max-Age=0/);
+  });
+});
+
 describe("BFF login", () => {
   it("keeps the refresh token in an httpOnly SameSite=Strict cookie and returns only the access token", async () => {
     const access = at();

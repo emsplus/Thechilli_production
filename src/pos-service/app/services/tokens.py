@@ -29,6 +29,15 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def refresh_lifetime(user: User) -> timedelta:
+    """How long a refresh token lives (and so how long a device may sit idle): owners and managers (settings, staff, money) get
+    refresh_token_admin_hours; counter staff, who stay signed in on a shared till, get refresh_token_days."""
+    role = getattr(user.role, "value", user.role)
+    if role in ("owner", "manager") and settings.refresh_token_admin_hours > 0:
+        return timedelta(hours=settings.refresh_token_admin_hours)
+    return timedelta(days=settings.refresh_token_days)
+
+
 def issue_pair(db: Session, user: User, device_label: str | None = None,
                family_id: uuid.UUID | None = None, login_device_id: uuid.UUID | None = None) -> tuple[RefreshToken, TokenOut]:
     """Adds a refresh token row (caller commits) and returns it with the token pair. `login_device_id` ties the token to the
@@ -38,7 +47,7 @@ def issue_pair(db: Session, user: User, device_label: str | None = None,
                                               RefreshToken.expires_at < _now() - timedelta(days=1)))
     token, digest = new_refresh_token()
     rt = RefreshToken(user_id=user.id, restaurant_id=user.restaurant_id, family_id=family_id or uuid.uuid4(),
-                      token_hash=digest, expires_at=_now() + timedelta(days=settings.refresh_token_days),
+                      token_hash=digest, expires_at=_now() + refresh_lifetime(user),
                       device_label=(device_label or None) and device_label[:200], login_device_id=login_device_id)
     db.add(rt)
     db.flush()

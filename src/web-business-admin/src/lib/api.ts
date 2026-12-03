@@ -310,10 +310,11 @@ export const api = {
    * Sign-in through the BFF (sets the session cookies). 409 `multiple_restaurants` (ApiError.code) carries
    * `details.restaurants: [{ id, name }]`: ask which one and call again with `restaurant_id`.
    */
-  login: (email: string, password: string, restaurant_id?: string) => bffJson<SessionGrant>("/login", { email, password, restaurant_id }),
+  /** `remember` false = signed out when the browser closes (the sign-in page's "Remember me" box); omitted = stay signed in. */
+  login: (email: string, password: string, restaurant_id?: string, remember?: boolean) => bffJson<SessionGrant>("/login", { email, password, restaurant_id, ...(remember === undefined ? {} : { remember }) }),
   /** Staff sign-in through the BFF: restaurant code + phone / username / email + password. `password_change_required`: a one-time password. */
-  loginWithCode: (restaurant_code: string, identifier: string, password: string) =>
-    bffJson<SessionGrant & { password_change_required?: boolean }>("/login", { restaurant_code, identifier, password, device_label: "Counter (code sign-in)" }),
+  loginWithCode: (restaurant_code: string, identifier: string, password: string, remember?: boolean) =>
+    bffJson<SessionGrant & { password_change_required?: boolean }>("/login", { restaurant_code, identifier, password, device_label: "Counter (code sign-in)", ...(remember === undefined ? {} : { remember }) }),
   /** Single-use invite link (staff invite or the owner's provisioning invite) through the BFF: sets the first password and signs in. */
   acceptInvite: (token: string, password: string) => bffJson<SessionGrant>("/accept-invite", { token, password }),
   registerRestaurant: (b: { restaurant_name: string; country?: CountryCode; trn?: string; owner_email: string; owner_name: string; owner_password: string; business_types?: string[] }) =>

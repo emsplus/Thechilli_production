@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     docs_enabled: bool | None = None
     access_token_minutes: int = 15  # security review finding 11: was 30; logout leaves at most this long
     refresh_token_days: int = 30  # rotating refresh tokens; a device idle longer than this must sign in again
+    # Owner / manager sessions are the sensitive ones (settings, staff, money): a device idle this many hours must sign in again
+    # (the token is re-issued on every use, so this is an IDLE limit). Counter staff (cashier, waiter, kitchen) keep refresh_token_days.
+    refresh_token_admin_hours: int = 12
     refresh_reuse_grace_seconds: int = 10  # a just-rotated token replayed within this window is NOT treated as theft
     # CORS_ORIGINS. capacitor://localhost is the iOS waiter app's WebView origin (keep it last: the first entry is the fallback
     # base URL of emailed links, services/account_mail.py).

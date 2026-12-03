@@ -68,7 +68,8 @@ export default function LoginPage() {
   const typed = (watch("email") ?? "").trim();
   const byMobile = typed.length > 0 && isMobile(typed);
   useEffect(() => { try { const c = localStorage.getItem(CODE_KEY); if (c) void Promise.resolve().then(() => setCode(c)); } catch { /* ignore */ } }, []);
-  // Remember me keeps only the email on this device (never the password or a token).
+  // "Keep me signed in" = the sign-in lasts until the owner/manager idle limit or 30 days for counter staff; left off, it ends when the browser
+  // closes. It also keeps the email on this device (never the password or a token).
   const remembered = useRememberedEmail("pos.rememberEmail");
   useEffect(() => { if (remembered.email && !getValues("email")) setValue("email", remembered.email); }, [remembered.email, getValues, setValue]);
 
@@ -99,7 +100,7 @@ export default function LoginPage() {
       const c = code.trim().toUpperCase();
       if (!c) { setError("Enter your restaurant code to sign in with a mobile number."); return; }
       try {
-        const r = await api.loginWithCode(c, d.email.trim(), d.password);
+        const r = await api.loginWithCode(c, d.email.trim(), d.password, remembered.remember);
         if (r.password_change_required) { router.replace("/staff-login"); return; } // a one-time password is replaced on that page
         auth.set(r);
         try { localStorage.setItem(CODE_KEY, c); } catch { /* ignore */ }
@@ -109,7 +110,7 @@ export default function LoginPage() {
       router.replace(takeReturnTo() ?? landingFor(role));
       return;
     }
-    try { auth.set(await api.login(d.email, d.password)); }
+    try { auth.set(await api.login(d.email, d.password, undefined, remembered.remember)); }
     catch (e) {
       const restaurants = restaurantsOf(e);
       if (restaurants) { setChosen(undefined); setPickError(null); setPick({ email: d.email, password: d.password, restaurants }); return; }
@@ -123,7 +124,7 @@ export default function LoginPage() {
     if (!pick) return;
     if (!chosen) { setPickError(t("pickRequired")); return; }
     setPickError(null); setPicking(true);
-    try { auth.set(await api.login(pick.email, pick.password, chosen)); }
+    try { auth.set(await api.login(pick.email, pick.password, chosen, remembered.remember)); }
     catch (e) {
       setPicking(false);
       // A changed password or a removed account while choosing: back to the first step with the usual message.
@@ -164,7 +165,7 @@ export default function LoginPage() {
         {byMobile && <Input variant="pill" label="Restaurant code" autoComplete="organization" autoCapitalize="characters" spellCheck={false} maxLength={8} placeholder="e.g. K7M3QX" hint="Ask your owner or manager for the code (Manage > Restaurant)." value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} data-testid="login-restaurant-code" />}
         <PasswordInput variant="pill" label={t("password")} autoComplete="current-password" placeholder={t("passwordPlaceholder")} error={fieldError(t, errors.password?.message)} {...register("password")} />
         <div className="ch-auth__row">
-          <Checkbox label={t("rememberMe")} checked={remembered.remember} onChange={(e) => remembered.setRemember(e.target.checked)} />
+          <Checkbox label="Keep me signed in on this device" checked={remembered.remember} onChange={(e) => remembered.setRemember(e.target.checked)} />
         </div>
         <div className="ch-auth__center">
           <Button variant="ghost" size="sm" onClick={() => setForgot(true)}>{t("forgotLink")}</Button>

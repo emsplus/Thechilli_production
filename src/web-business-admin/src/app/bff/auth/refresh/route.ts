@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { AT_COOKIE, RT_COOKIE, jwtClaims, tokenTail } from "@/lib/session-cookie";
-import { clearSession, fail, grant, guard, isPair, json, passThrough, readJson, setSession, upstream } from "@/server/bff";
+import { clearSession, fail, grant, guard, isPair, json, keepsSignedIn, passThrough, readJson, setSession, upstream } from "@/server/bff";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   const r = await upstream(req, "/auth/refresh", { refresh_token: rt });
   if (r.status === 200 && isPair(r.body)) {
     const res = json(200, grant(r.body));
-    setSession(req, res, r.body, !legacy);
+    setSession(req, res, r.body, !legacy, keepsSignedIn(req));
     return res;
   }
   if (r.status === 401) {
