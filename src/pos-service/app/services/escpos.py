@@ -179,6 +179,9 @@ def wrap(text: str, width: int) -> list[str]:
     return lines
 
 
+BOTTOM_MARGIN_LINES = 4  # blank lines left under the last printed line, before the cut / tear
+
+
 class Escpos:
     def __init__(self, columns: int = 42, codepage: str = "pc858"):
         self.columns = columns
@@ -310,6 +313,17 @@ class Escpos:
 
     # --- graphics ---
     def qr(self, data: str, module: int = 6) -> "Escpos":
+        """QR code, centred. Drawn as a bitmap (GS v 0) so every printer prints it: low-cost printers (e.g. the H58) have no
+        native QR command and print the data as plain text instead. The native command is only the fallback."""
+        img = qr_raster(data, max_px=self._px())
+        if img:
+            self.align("c")
+            self.raster(*img)
+            self.nl()
+            return self.align("l")
+        return self._qr_native(data, module)
+
+    def _qr_native(self, data: str, module: int = 6) -> "Escpos":
         """QR code (GS ( k, model 2, error correction M), centred."""
         d = data.encode("utf-8")[:700]
         n = len(d) + 3
@@ -340,11 +354,43 @@ class Escpos:
     # --- end of ticket ---
     def finish(self, cut: bool = True, feed: int = 4) -> bytes:
         self.normal()
+        # Blank paper below the last line is always sent as real line feeds: a printer without a cutter ignores GS V
+        # (so the last item sat right at the tear bar and was torn through), and on one with a cutter the knife is a
+        # few millimetres below the print head, so the text needs the same room.
+        self.nl(BOTTOM_MARGIN_LINES)
         if cut:
-            self.raw(GS + b"V" + bytes([66, feed]))  # feed n lines, partial cut
+            self.raw(GS + b"V" + bytes([66, feed]))  # feed n more lines, partial cut
         else:
             self.nl(feed + 2)
         return bytes(self.buf)
+
+
+def qr_raster(data: str, max_px: int = 384, quiet: int = 2) -> tuple[int, int, bytes] | None:
+    """1-bit QR bitmap for GS v 0: error correction M, the biggest whole-pixel module size that fits `max_px` (at most 6).
+    None when the code cannot be built, so the caller can fall back to the printer's own QR command."""
+    try:
+        from reportlab.graphics.barcode import qrencoder
+        qr = qrencoder.QRCode(None, qrencoder.QRErrorCorrectLevel.M)
+        qr.addData(data.encode("utf-8")[:700].decode("utf-8", "ignore"))
+        qr.make()
+        n = qr.getModuleCount()
+        total = n + 2 * quiet
+        px = max(1, min(6, max_px // total))
+        side = total * px
+        side8 = (side + 7) // 8 * 8
+        rows = bytearray()
+        for y in range(side):
+            r = y // px - quiet
+            row = 0
+            for x in range(side8):
+                c = x // px - quiet
+                dark = 0 <= r < n and 0 <= c < n and x < side and qr.isDark(r, c)
+                row = (row << 1) | (1 if dark else 0)
+            rows += row.to_bytes(side8 // 8, "big")
+        return side8, side, bytes(rows)
+    except Exception:  # noqa: BLE001  (a missing library or an oversized payload must never lose the receipt)
+        log.warning("QR bitmap could not be built; using the printer's own QR command", exc_info=True)
+        return None
 
 
 def logo_raster(path: Path = LOGO_PATH, width_px: int = LOGO_WIDTH_PX) -> tuple[int, int, bytes] | None:

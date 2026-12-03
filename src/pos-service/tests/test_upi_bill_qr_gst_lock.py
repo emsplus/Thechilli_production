@@ -48,9 +48,33 @@ def test_slip_draws_a_qr_and_still_renders_a_pdf():
     plain = thermal.Slip("INV-8"); plain.line("x", 9); assert len(pdf) > len(plain.render())
 
 
-def test_escpos_qr_command_present():
+def test_escpos_qr_is_a_bitmap_every_printer_can_print():
+    # low-cost printers (H58) have no native QR command and would print the URL as text, so the slip carries a bitmap
+    e = Escpos(32, "pc858"); e.qr("upi://pay?pa=a@b&am=10.00&cu=INR", 6)
+    out = e.finish(False)
+    assert b"\x1dv0" in out and b"\x1d(k" not in out
+
+
+def test_escpos_qr_falls_back_to_the_native_command(monkeypatch):
+    from app.services import escpos
+    monkeypatch.setattr(escpos, "qr_raster", lambda *a, **k: None)
     e = Escpos(42, "pc858"); e.qr("upi://pay?pa=a@b&am=10.00&cu=INR", 6)
     assert b"\x1d(k" in e.finish(False)
+
+
+def test_qr_bitmap_fits_the_paper_and_leaves_a_quiet_zone():
+    from app.services.escpos import qr_raster
+    for cols in (32, 42, 48):
+        w, h, data = qr_raster("upi://pay?pa=rollexpress@upi&am=275.00&cu=INR", cols * 12)
+        assert w <= cols * 12 and w % 8 == 0 and len(data) == (w // 8) * h
+        assert data[:w // 8] == bytes(w // 8)          # top row is white: the quiet zone
+
+
+def test_every_slip_ends_with_blank_paper_before_the_cut():
+    e = Escpos(32, "pc858"); e.line("LAST", "c")
+    out = e.finish(True)
+    assert out.endswith(b"\n" * 4 + b"\x1dV" + bytes([66, 4]))
+    assert Escpos(32, "pc858").finish(False).endswith(b"\n" * 10)
 
 
 class _R:
