@@ -16,6 +16,7 @@ import { isShiftRef } from "@/lib/orderEntries";
 import { opLabel } from "@/lib/opLabel";
 import { counterState } from "@/lib/counter/state";
 import { endPinSession } from "@/lib/counter/actions";
+import { markShiftEndedOnPurpose } from "@/lib/shiftAuto";
 import { useFaceStatus } from "@/lib/face";
 import { FaceCheckSheet } from "@/components/FaceCheckSheet";
 
@@ -56,6 +57,7 @@ export default function More() {
     const waiting = unsynced.filter((o) => !isShiftRef(o.order_ref)).length;
     if (waiting && !confirm(t("shift.endConfirm", { name: shift?.outlet_name ?? "", n: waiting }))) return;
     await gw.closeShift();
+    markShiftEndedOnPurpose(); // the outlet screen must not start the next shift by itself right now
     router.replace("/outlet");
   }
 

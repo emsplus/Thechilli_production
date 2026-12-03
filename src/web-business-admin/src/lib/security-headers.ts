@@ -81,7 +81,7 @@ export const STATIC_HEADERS: { key: string; value: string }[] = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // Camera: scanning supplier bills; microphone: voice ordering at the counter. Nothing else, and never for frames.
-  { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=()" },
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(self), serial=(), bluetooth=(), hid=(), midi=(), display-capture=()" },
 ];
 
 /** Fresh random nonce (base64 of 128 random bits). */

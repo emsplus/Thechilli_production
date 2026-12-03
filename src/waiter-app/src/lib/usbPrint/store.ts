@@ -10,6 +10,11 @@ export function loadHub(): HubConfig | null {
 export function saveHub(c: HubConfig): void { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
 export function clearHub(): void { try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ } }
 
+const AUTO_KEY = "pos.usbHub.auto";
+/** Printing was on when the app was last used (and the user did not press Stop): the app starts it again by itself when it opens. */
+export const loadAutostart = (): boolean => { try { return localStorage.getItem(AUTO_KEY) === "1"; } catch { return false; } };
+export function saveAutostart(on: boolean): void { try { if (on) localStorage.setItem(AUTO_KEY, "1"); else localStorage.removeItem(AUTO_KEY); } catch { /* storage unavailable */ } }
+
 const SEEN_KEY = "pos.usbHub.printed";
 const SEEN_MAX = 300;
 /** Printed job ids, kept in localStorage (newest 300) so a reload, a Stop / Start or a killed tab never prints a requeued slip twice. */

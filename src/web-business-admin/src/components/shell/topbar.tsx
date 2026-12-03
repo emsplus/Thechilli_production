@@ -14,6 +14,7 @@ import { navLabel } from "./nav-labels";
 import { useLocale } from "@/lib/i18n";
 import { TOPBAR_SLOT_ID } from "./topbar-slot";
 import { ClockButton } from "./clock-button";
+import { UsbHubBoot } from "./usb-hub-boot";
 
 /** Top bar: section title (icon tile on lg), page slot, notifications (bill requests + alerts), sync pill, AI assistant. */
 export function Topbar() {
@@ -38,6 +39,7 @@ export function Topbar() {
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
         <div id={TOPBAR_SLOT_ID} className="flex items-center gap-2 empty:hidden" />
         <NotificationBell />
+        <UsbHubBoot />
         <ClockButton />
         <LocaleSwitch />
         <SyncStatus />

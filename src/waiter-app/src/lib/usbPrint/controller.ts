@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { API_BASE } from "@/lib/api";
 import { pairHub, runUsbHub, type HubConfig, type HubEvent, type UsbTransport } from "./core";
-import { clearHub, loadHub, persistedSeen, saveHub } from "./store";
+import { clearHub, loadAutostart, loadHub, persistedSeen, saveAutostart, saveHub } from "./store";
 import { knownUsbPrinter, onUsbDisconnect, pickUsbPrinter, webUsbSupported } from "./webusb";
 
 export interface UsbHubState { supported: boolean; cfg: HubConfig | null; printer: UsbTransport | null; running: boolean; msg: string | null; log: string[] }
@@ -33,20 +33,24 @@ function boot() {
   if (booted || typeof window === "undefined") return;
   booted = true;
   set({ supported: webUsbSupported(), cfg: loadHub() });
-  void knownUsbPrinter().then((p) => { if (p) set({ printer: p }); }).catch(() => undefined);
+  // A paired phone whose printer is still plugged in (Chrome remembers the permission) resumes printing by itself: no page to open, no button to press.
+  void knownUsbPrinter().then((p) => { if (p) { set({ printer: p }); if (state.cfg && loadAutostart()) void usbHub.start(); } }).catch(() => undefined);
   onUsbDisconnect(() => { if (state.printer) { halt(); set({ printer: null, msg: "The USB printer was unplugged. Plug it in and choose it again." }); } });
   // Chrome drops the wake lock when the tab is hidden: ask again when it is visible while printing
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.running) void keepAwake(); });
 }
 
 export function halt() { stop?.abort(); }
+/** Wakes the hub up (loads the pairing, finds the plugged-in printer, resumes printing): called once when the app opens, on every screen. */
+/** Called when the app opens: only a device whose printing was ON last time takes hold of the printer (the interface can be held by one app / tab only, so a device that never printed must leave it free). */
+export const bootUsbHub = () => { if (loadHub() && loadAutostart()) boot(); };
 
 export const usbHub = {
   async pair(code: string) {
     set({ msg: null });
     try { const c = await pairHub(fetch, API_BASE, code); saveHub(c); set({ cfg: c, msg: "Paired with the restaurant." }); } catch (e) { fail(e); }
   },
-  unpair() { halt(); clearHub(); set({ cfg: null }); },
+  unpair() { saveAutostart(false); halt(); clearHub(); set({ cfg: null }); },
   async choose() { set({ msg: null }); try { set({ printer: await pickUsbPrinter() }); } catch (e) { fail(e); } },
   async test() {
     set({ msg: null });
@@ -57,6 +61,7 @@ export const usbHub = {
     const { cfg, printer, running } = state;
     if (!cfg || !printer || running) return;
     const ac = new AbortController(); stop = ac;
+    saveAutostart(true);
     set({ msg: null, running: true });
     await keepAwake();
     const onEvent = (e: HubEvent) => {
@@ -64,7 +69,7 @@ export const usbHub = {
       else if (e.kind === "failed") note(`Could not print: ${e.error}`);
       else if (e.kind === "error") note(e.error);
       else if (e.kind === "stopped") {
-        if (e.reason === "unpaired") { clearHub(); set({ cfg: null, msg: "This phone is no longer paired (the hub was removed). Pair it again." }); }
+        if (e.reason === "unpaired") { saveAutostart(false); clearHub(); set({ cfg: null, msg: "This phone is no longer paired (the hub was removed). Pair it again." }); }
         else set({ msg: `Printing stopped: ${e.reason}. Check the printer, then press Start printing.` });
       }
     };
@@ -72,7 +77,7 @@ export const usbHub = {
     void wake?.release(); wake = null;
     set({ running: false });
   },
-  stop() { halt(); },
+  stop() { saveAutostart(false); halt(); }, // the user's own Stop: do not start again by itself
 };
 
 const subscribe = (cb: () => void) => { boot(); listeners.add(cb); return () => { listeners.delete(cb); }; };

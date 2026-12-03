@@ -1,7 +1,8 @@
 "use client";
 import { isShiftRef } from "@/lib/orderEntries";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { autoShiftOutletId, clearShiftEndedOnPurpose, endedShiftOnPurpose } from "@/lib/shiftAuto";
 import { AppShell } from "@/components/AppShell";
 import { draftActions, useDraft } from "@/lib/draft";
 import { defaultSessionGateway as gw, shiftSyncState, type Outlet } from "@/lib/session";
@@ -25,11 +26,22 @@ export default function OutletPage() {
   const shift = gw.currentShift();
   useEffect(() => { gw.listOutlets().then((r) => { setOutlets(r.outlets); setCached(r.fromCache); }).catch((e) => { setOutlets([]); setErr(e instanceof Error ? e.message : t("outlet.failed")); }); }, [t]);
 
+  // One outlet and no shift yet: start the shift at once (no easily missed "Start shift" button before the menu).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (autoTried.current) return;
+    const id = autoShiftOutletId({ outlets, hasShift: !!shift, failed: !!err, endedOnPurpose: endedShiftOnPurpose() });
+    const o = id ? outlets?.find((x) => x.id === id) : undefined;
+    if (o) { autoTried.current = true; void pick(o); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlets, err]);
+
   const waitingFor = (id: string) => ops.filter((o) => o.status !== "synced" && o.outlet_id === id && !isShiftRef(o.order_ref)).length;
   async function pick(o: Outlet) {
     if (busy) return;
     setErr(null); setBusy(o.id);
     try {
+      clearShiftEndedOnPurpose(); // a tap (or the automatic start) begins a new shift: from now on it may start by itself again
       if (shift) { await gw.switchOutlet(o.id, o.name); draftActions.setTable(null); } else await gw.openShift(o.id, o.name);
       router.replace(draft.mode === "dine_in" ? homeRouteNow() : "/menu");
     } catch (e) {

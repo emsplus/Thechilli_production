@@ -14,6 +14,7 @@ import { jobBusy, jobKindText, jobStateText, plainError } from "@/lib/printJobs"
 import { usePoll } from "@/lib/usePoll";
 import type { Category, PrintHub, PrintJob, PrinterCodepage, PrinterConfig, PrinterRole, PrinterStatus } from "@/lib/types";
 import { PrintHubCard } from "./PrintHubCard";
+import { UsbHubCard } from "./UsbHubCard";
 import { PRINT_MSG } from "./devices-messages";
 import { useManage } from "./manage-context";
 
@@ -75,6 +76,13 @@ export function PrintersTab() {
   const hubOnline = (hubs.data ?? []).some((h) => h.online);
   const list = printers.data ?? [];
   const reloadAll = () => { void printers.reload(); void jobs.reload(); };
+  // Slips still waiting for a printer (queued, or handed to a hub that never answered): the owner / manager can drop them so they do not hold up new ones.
+  const waiting = jobList.filter((j) => j.status === "queued" || j.status === "sent").length;
+  async function clearQueue() {
+    if (!(await confirm({ title: "Clear the print queue?", description: `${waiting} slip${waiting === 1 ? "" : "s"} still waiting will NOT be printed. Slips already printed are not touched.`, confirmLabel: "Clear queue", tone: "danger" }))) return;
+    try { const r = await api.clearPrintQueue(); toast.success(`Cleared ${r.cleared} slip${r.cleared === 1 ? "" : "s"} from the queue`); void jobs.reload(); }
+    catch (e) { toast.error(em(e, "Could not clear the queue")); }
+  }
 
   async function toggle(p: PrinterConfig, field: "auto_bill" | "auto_kot", on: boolean) {
     try { await api.updatePrinter(p.id, { [field]: on }); await printers.reload(); }
@@ -104,6 +112,7 @@ export function PrintersTab() {
 
   return (
     <div className="space-y-6">
+      <UsbHubCard reload={hubs.reload} />
       <PrintHubCard hubs={hubs.data} loading={hubs.loading} error={hubs.error} reload={hubs.reload} onPairingChange={setPairing} />
 
       <section aria-label={t("printers")} className="space-y-3">
@@ -129,7 +138,7 @@ export function PrintersTab() {
           )}
       </section>
 
-      <RecentPrints jobs={jobs.data} loading={jobs.loading} error={jobs.error} onReprint={(j) => void reprint(j)} />
+      <RecentPrints jobs={jobs.data} loading={jobs.loading} error={jobs.error} onReprint={(j) => void reprint(j)} waiting={waiting} onClear={canManage ? () => void clearQueue() : undefined} />
       <PrinterDialog state={dialog} categories={cats.data ?? []} hubs={hubs.data ?? []} onClose={() => setDialog(null)} onDone={reloadAll} />
     </div>
   );
@@ -193,12 +202,15 @@ function PrinterCard({ p, categories, hubOnline, job, onToggle, onTest, onEdit, 
   );
 }
 
-function RecentPrints({ jobs, loading, error, onReprint }: { jobs: PrintJob[] | null; loading: boolean; error: string | null; onReprint: (j: PrintJob) => void }) {
+function RecentPrints({ jobs, loading, error, onReprint, waiting, onClear }: { jobs: PrintJob[] | null; loading: boolean; error: string | null; onReprint: (j: PrintJob) => void; waiting: number; onClear?: () => void }) {
   const t = useMsg(PRINT_MSG);
   const { locale } = useLocale();
   return (
     <section aria-label={t("recent")} className="space-y-3">
-      <h2 className="font-display text-lg font-bold text-fg">{t("recent")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-bold text-fg">{t("recent")}</h2>
+        {onClear && <Button data-testid="clear-print-queue" size="sm" variant="secondary" disabled={waiting === 0} onClick={onClear}>{waiting > 0 ? `Clear print queue (${waiting} waiting)` : "Print queue is empty"}</Button>}
+      </div>
       {error && <Notice tone="danger">{error}</Notice>}
       {loading && !jobs ? <Skeleton className="h-32 rounded-xl" /> : !jobs || jobs.length === 0 ? (
         <Card><p className="text-sm text-fg-muted">{t("nothingPrinted")}</p></Card>

@@ -154,6 +154,13 @@ def list_jobs(ref_id: uuid.UUID | None = None, limit: int = Query(50, ge=1, le=2
     return _job_outs(db, list(db.scalars(q.order_by(PrintJob.created_at.desc(), PrintJob.id).limit(limit))))
 
 
+@router.post("/print/jobs/clear")
+def clear_print_queue(p: Principal = Depends(require_perm(P.PRINTING_MANAGE)), db: Session = Depends(get_db)):
+    """Owner / manager: drop every slip of this outlet that is still waiting for the printer (queued, or sent to a hub that never
+    answered). They stay in the history as failed ("Cleared by a manager"); printed slips are untouched. -> { cleared: n }"""
+    return {"cleared": svc.clear_queue(db, p)}
+
+
 @router.post("/bills/{bill_id}/print", response_model=JobsOut, status_code=201)
 def print_bill(bill_id: uuid.UUID, data: ReprintIn | None = None, p: Principal = Depends(require_perm(P.PRINTING_USE)),
                db: Session = Depends(get_db)):

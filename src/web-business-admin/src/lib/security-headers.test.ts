@@ -46,6 +46,7 @@ describe("other headers", () => {
     expect(h["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
     expect(h["Permissions-Policy"]).toContain("microphone=(self)");
     expect(h["Permissions-Policy"]).toContain("camera=(self)");
+    expect(h["Permissions-Policy"]).toContain("usb=(self)"); // the counter device can be the USB print hub (Manage > Printers)
   });
 });
 

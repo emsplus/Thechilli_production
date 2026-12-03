@@ -3,6 +3,7 @@ import { isOutletPath, orderHref } from "@/lib/routes";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { bootUsbHub } from "@/lib/usbPrint/controller";
 import { api, auth } from "@/lib/api";
 import { allowedModes, navItems, showTables } from "@/lib/capabilities";
 import { useProfile } from "@/lib/capsStore";
@@ -67,6 +68,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
   const t = useT();
   const lang = useLang();
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => { bootUsbHub(); }, []); // a paired phone with its printer plugged in prints again as soon as the app is open
   const draft = useDraft();
   const ops = useQueue();
   const cartCount = draft.lines.reduce((s, l) => s + l.quantity, 0);

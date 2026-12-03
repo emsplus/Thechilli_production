@@ -93,7 +93,7 @@ export function MenuItemCard({
         transition={spring.snappy}
         title={description || undefined}
         aria-label={`${name}, ${formatCurrency(price, currency)}${foodType ? `, ${FOOD_LABEL[foodType]}` : ""}${soldOut ? `, ${soldOutLabel}` : `, ${t("addToOrderSuffix")}`}${qty > 0 ? `, ${t("inOrder", { qty })}` : ""}`}
-        className="flex flex-1 flex-col rounded-xl text-left outline-offset-2 disabled:cursor-not-allowed"
+        className="flex flex-1 flex-col items-stretch rounded-xl text-left outline-offset-2 disabled:cursor-not-allowed"
       >
         <div className="relative">
           <FoodImage src={imageUrl} name={name} category={category} className={cn("w-full rounded-xl", compact ? "aspect-[16/10]" : "aspect-[4/3] max-h-[130px]")} />

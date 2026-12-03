@@ -199,6 +199,19 @@ def authenticate_hub(token: str) -> SimpleNamespace:
     return out
 
 
+def clear_queue(db: Session, p) -> int:
+    """Owner / manager: gives up every job of the current outlet that is still waiting (queued) or was handed to a hub and never
+    answered (sent), so a stuck line of old slips cannot hold up the new ones. The jobs stay in the history as failed with the reason
+    (nothing is deleted), printed ones are never touched, and the hub stops receiving them. Returns how many were cleared."""
+    q = update(PrintJob).where(PrintJob.restaurant_id == p.restaurant_id, PrintJob.status.in_(("queued", "sent")))
+    if getattr(p, "outlet_id", None):
+        q = q.where(PrintJob.outlet_id == p.outlet_id)
+    n = db.execute(q.values(status="failed", last_error="Cleared by a manager: not printed", retry_at=None)).rowcount or 0
+    audit.record(db, p, "print.queue.clear", "print_job", None, {"cleared": n})
+    db.commit()
+    return n
+
+
 def revoke_hub(db: Session, p, hub_id: uuid.UUID) -> None:
     hub = db.get(PrintHub, hub_id)
     if not hub or hub.restaurant_id != p.restaurant_id:

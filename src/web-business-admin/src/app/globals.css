@@ -173,6 +173,10 @@
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 8px; }
   ::selection { background: var(--primary-soft); color: var(--primary-soft-fg); }
   button, [role="button"], a { touch-action: manipulation; }
+  /* Older Chrome (Android 9 tablets stop at Chrome 101) gives a <button> `align-items: flex-start`, so the children of a button used as a flex
+     column (the dish cards) shrink to their content: the photo block became 0 x 0 and the category chip one letter. Newer Chrome already
+     uses `normal` (= stretch). Say it here so every browser behaves the same. An explicit `items-*` class still wins (utilities layer). */
+  button { align-items: normal; }
   /* Native controls (select, date picker, autofill, scrollbars) are light: color-scheme comes from :root (light) */
   select, input, textarea { color-scheme: light; }
 }

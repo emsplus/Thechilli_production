@@ -12,6 +12,8 @@ import type { VoidResult, CashSession, ChatAttachment, FoodCostReport, CustomerI
 export interface ReorderEmailBody { items: { item_id: string; quantity: string; unit: string }[]; note?: string | null }
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8110/api/v1";
+/** The API address, for the USB print hub (lib/usbPrint) which talks to /print/hub/* with its own hub token, not the session. */
+export const API_BASE = BASE;
 /** Full URL of an API-relative media path (`/api/v1/media/...`): origin of the API base + path; same-origin bases keep the path as is. */
 export const mediaUrl = (path: string | null | undefined): string | null => {
   if (!path) return null;
@@ -603,6 +605,8 @@ export const api = {
   testPrinter: (id: string, codepage?: PrinterCodepage) => post<{ jobs: PrintJob[] }>(`/print/printers/${id}/test`, codepage ? { codepage } : undefined),
   printHubs: () => request<PrintHub[]>("/print/hubs"),
   newHubPairing: () => post<HubPairing>("/print/hubs/pairing"),
+  /** Owner / manager: drops every slip of this outlet that is still waiting for a printer (they stay in the history as failed). */
+  clearPrintQueue: () => post<{ cleared: number }>("/print/jobs/clear"),
   revokeHub: (id: string) => request<void>(`/print/hubs/${id}`, { method: "DELETE" }),
   printJobs: (q: { ref_id?: string; limit?: number } = {}) => request<PrintJob[]>(`/print/jobs${qs({ ref_id: q.ref_id, limit: q.limit?.toString() })}`),
   /** Prints a finalized bill on a thermal printer (default: the counter printer). */
