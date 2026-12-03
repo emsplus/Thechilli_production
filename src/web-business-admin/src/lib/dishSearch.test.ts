@@ -41,8 +41,10 @@ describe("search by POS quick-code (the number on the card)", () => {
     expect(ids("07")).toEqual(["d7"]);
     expect(ids("12")).toEqual(["d12"]);
   });
-  it("lists codes that start with the typed digits after the exact one", () => {
-    expect(ids("1")).toEqual(["d1", "d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "d18", "d19"]);
+  it("shows only that dish, not the codes that start with the same digit (1 is not 10..19)", () => {
+    expect(ids("1")).toEqual(["d1"]);
+    expect(ids("01")).toEqual(["d1"]);
+    expect(ids("9")).toEqual(["d9"]);
   });
   it("finds nothing for a number past the menu", () => {
     expect(ids("99")).toEqual([]);

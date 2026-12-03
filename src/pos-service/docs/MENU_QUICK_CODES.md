@@ -36,8 +36,7 @@ restaurant's usual 20-150 item menu.
   (category tab / search filtered) — so a code always names the same dish no matter what is currently on screen.
   Typing a code works even while a different category tab or a search is active.
 - A small badge (top-left corner of each card) shows the code.
-- The search box also takes the code: typing `7` or `07` shows dish 07 first, then the dishes whose code starts with those digits
-  (`searchByCode` in `src/lib/dishSearch.ts`). Words still use the name search.
+- The search box also takes the code: typing `7` or `07` shows exactly dish 07 (not 70..79; `searchByCode` in `src/lib/dishSearch.ts`). Words still use the name search.
 - Digit keys accumulate in a buffer (ignored while typing in the search box or another text field, while the order
   is locked/billed, or while a modifier-choice sheet is open). The buffer clears itself after ~1.2s of inactivity if
   it never reaches full width, so a stray single digit can't silently complete a later, unrelated keypress.
