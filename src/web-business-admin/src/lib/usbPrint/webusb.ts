@@ -20,6 +20,8 @@ export const webUsbSupported = (): boolean => usb() !== null && (typeof window =
 
 const CHUNK = 4096;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** USB descriptor strings come padded with NUL bytes ("USB Print\0\0\0 USB Printer Port\0\0"): the server refuses a NUL, so control characters become spaces and runs of spaces collapse. */
+export const cleanName = (s?: string): string => (s ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
 const hex = (n?: number) => (n === undefined ? "?" : n.toString(16).padStart(4, "0"));
 
 /** What the device offers, in one line, so a failure can be understood from a photo of the screen: ids, then every interface (class, alt, endpoints). */
@@ -58,7 +60,7 @@ async function open(d: UsbDevice): Promise<UsbTransport> {
       if (!iface.claimed) await claim(d, iface.interfaceNumber);
       if (alt.alternateSetting !== 0) await d.selectAlternateInterface(iface.interfaceNumber, alt.alternateSetting);
       const ep = alt.endpoints.find((e) => e.direction === "out")!.endpointNumber;
-      const name = [d.manufacturerName, d.productName].filter(Boolean).join(" ").trim() || "USB printer";
+      const name = cleanName([cleanName(d.manufacturerName), cleanName(d.productName)].filter(Boolean).join(" ")) || "USB printer";
       let queue: Promise<unknown> = Promise.resolve();   // one write at a time: a test slip tapped mid-KOT must not interleave its bytes
       const writeNow = async (bytes: Uint8Array) => {
         for (let i = 0; i < bytes.length; i += CHUNK) {

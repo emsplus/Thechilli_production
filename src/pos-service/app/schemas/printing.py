@@ -10,6 +10,12 @@ Connection = Literal["lan", "system"]
 Codepage = Literal["pc858", "cp1252", "cp437", "none"]
 Status = Literal["online", "offline", "unknown"]
 HOST_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]_]{1,255}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def clean_text(v: str) -> str:
+    """Control characters (a USB descriptor pads names with NULs, which the database refuses) become one space; spaces collapse."""
+    return re.sub(r"\s+", " ", _CONTROL.sub(" ", v)).strip()
 
 
 class PrinterIn(BaseModel):
@@ -33,7 +39,7 @@ class PrinterIn(BaseModel):
     def _strip(cls, v):
         if v is None:
             return None
-        v = v.strip()
+        v = clean_text(v)
         return v or None
 
     @field_validator("host")
@@ -152,6 +158,16 @@ class HeartbeatIn(BaseModel):
     os: str | None = Field(default=None, max_length=40)
     system_printers: list[str] = Field(default_factory=list, max_length=200)
     printer_status: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("system_printers")
+    @classmethod
+    def _clean_names(cls, v):
+        return [c for c in (clean_text(x) for x in v) if c]
+
+    @field_validator("printer_status")
+    @classmethod
+    def _clean_status_keys(cls, v):
+        return {clean_text(k): s for k, s in v.items() if clean_text(k)}
 
 
 class HubPrinterOut(BaseModel):

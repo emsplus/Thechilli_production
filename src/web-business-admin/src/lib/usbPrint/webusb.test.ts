@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { describeUsb, pickUsbPrinter } from "./webusb";
+import { cleanName, describeUsb, pickUsbPrinter } from "./webusb";
 
 type Ep = { endpointNumber: number; direction: "in" | "out" };
 const iface = (n: number, cls: number, eps: Ep[]) => ({ interfaceNumber: n, claimed: false, alternates: [{ alternateSetting: 0, interfaceClass: cls, endpoints: eps }] });
@@ -44,5 +44,20 @@ describe("USB printer transport", () => {
   it("when nothing can be claimed the error says what the device offers and what failed", async () => {
     fake({ claimFails: [0, 1] });
     await expect(pickUsbPrinter()).rejects.toThrow(/0416:5011 #0\[c7\/a0\/out1in1\] #1\[c255\/a0\/out1in0\].*interface 0: claim: Unable to claim interface.*interface 1/);
+  });
+});
+
+describe("USB names padded with NUL bytes (Brew & Bite, 2026-12-04)", () => {
+  it("cleanName turns NULs and control characters into single spaces", () => {
+    expect(cleanName("USB Print\u0000\u0000\u0000\u0000 USB Printer Port\u0000\u0000")).toBe("USB Print USB Printer Port");
+    expect(cleanName("  A\tB\r\nC  ")).toBe("A B C");
+    expect(cleanName(undefined)).toBe("");
+  });
+  it("the transport name carries no control character", async () => {
+    const f = fake({ claimFails: [] });
+    (f.d as { productName: string }).productName = "USB Print\u0000\u0000\u0000 USB Printer Port\u0000\u0000";
+    (f.d as { manufacturerName: string }).manufacturerName = "\u0000\u0000";
+    const t = await pickUsbPrinter();
+    expect(t.name).toBe("USB Print USB Printer Port");
   });
 });
