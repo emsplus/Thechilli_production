@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, ClipboardCheck, FileSpreadsheet, History, Mail, Pencil, Plus, RotateCcw, ScanLine, Search, Trash2, Truck } from "lucide-react";
+import { Archive, ClipboardCheck, FileSpreadsheet, History, Mail, Pencil, Plus, RotateCcw, ScanLine, Search, Sparkles, Trash2, Truck } from "lucide-react";
 import { Badge, Button, IconButton, Notice, StatCard, Switch } from "@chilli/ui";
 import { useLocale } from "@/lib/i18n";
 import { InlineInput } from "@/components/inline-fields";
@@ -16,6 +16,7 @@ import type { InventoryItem } from "@/lib/types";
 import { useManage } from "./manage-context";
 import { StartStockCard, StockFlowStrip, useDrafts, WaitingLink } from "./stock-flow";
 import { ImportStockDialog } from "./ImportStockDialog";
+import { PromptAddSheet } from "./PromptAddSheet";
 import { ReorderEmailDialog } from "./ReorderEmailDialog";
 import { AddItemDialog, AdjustDialog, CountDialog, EditItemDialog, LedgerSheet } from "./inventory-dialogs";
 
@@ -34,6 +35,21 @@ function LevelBar({ item }: { item: InventoryItem }) {
       {re > 0 && <span aria-hidden className="absolute -top-1 h-[18px] w-0.5 rounded-full bg-fg" style={{ left: `${Math.min(99, (re / scale) * 100)}%` }} title="Reorder level" />}
     </div>
   );
+}
+
+export type StockSort = "default" | "new" | "old";
+/** "New stock" = the item whose latest delivery is the most recent first; "Old stock" = the longest since a delivery first.
+ *  Items with no delivery on record go last in both. The list order is kept otherwise (stable sort). */
+export function sortByStockAge<T extends { last_received?: { at?: string | null } | null }>(items: T[], sort: StockSort): T[] {
+  if (sort === "default") return items;
+  const t = (i: T) => { const v = i.last_received?.at; const n = v ? Date.parse(v) : NaN; return Number.isNaN(n) ? null : n; };
+  return [...items].sort((a, b) => {
+    const x = t(a), y = t(b);
+    if (x === null && y === null) return 0;
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return sort === "new" ? y - x : x - y;
+  });
 }
 
 /** Where the stock last came from, so the list answers "which invoice put this here?". */
@@ -67,7 +83,9 @@ export function InventoryTab({ canEdit = true, onChanged, highlight = [], action
   const items = useMemo(() => (all ?? []).filter((i) => i.is_active !== false), [all]);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "low">("all");
+  const [sort, setSort] = useState<StockSort>("default");
   const [addOpen, setAddOpen] = useState(action === "add");
+  const [promptOpen, setPromptOpen] = useState(false);
   const [imp, setImp] = useState({ open: action === "import", nonce: 0 });
   const [adjust, setAdjust] = useState<{ open: boolean; itemId?: string }>({ open: false });
   const [countOpen, setCountOpen] = useState(false);
@@ -84,7 +102,7 @@ export function InventoryTab({ canEdit = true, onChanged, highlight = [], action
   const low = useMemo(() => items.filter((i) => i.low_stock).length ?? 0, [items]);
   const out = useMemo(() => items.filter((i) => Number(i.balance) <= 0).length, [items]);
   const archivedCount = (all ?? []).length - items.length;
-  const list = useMemo(() => (showArchived ? (all ?? []) : items).filter((i) => (filter === "all" || i.low_stock) && i.name.toLowerCase().includes(q.trim().toLowerCase())), [all, items, showArchived, q, filter]);
+  const list = useMemo(() => sortByStockAge((showArchived ? (all ?? []) : items).filter((i) => (filter === "all" || i.low_stock) && i.name.toLowerCase().includes(q.trim().toLowerCase())), sort), [all, items, showArchived, q, filter, sort]);
 
   async function restore(i: InventoryItem) {
     try { await api.patchInventoryItem(i.id, { is_active: true }); toast.success(`${i.name} restored`); done(); }
@@ -107,6 +125,7 @@ export function InventoryTab({ canEdit = true, onChanged, highlight = [], action
           {canEdit && <Button variant="secondary" iconStart={<Mail />} disabled={!items.length} onClick={() => setMail({})}>Email supplier</Button>}
           {canEdit && <Button variant="secondary" iconStart={<FileSpreadsheet />} onClick={() => setImp((s) => ({ open: true, nonce: s.nonce + 1 }))}>Import stock list</Button>}
           {canEdit && <Button variant="secondary" iconStart={<Plus />} onClick={() => setAddOpen(true)}>Add item</Button>}
+          {canEdit && <Button variant="secondary" iconStart={<Sparkles />} onClick={() => setPromptOpen(true)}>Add with a prompt</Button>}
         </div>}
       </div>
 
@@ -132,6 +151,7 @@ export function InventoryTab({ canEdit = true, onChanged, highlight = [], action
         <div className="flex flex-wrap items-center gap-3 border-b border-border p-3 sm:p-4">
           <InlineInput aria-label="Search items" placeholder="Search items" leading={<Search />} value={q} onChange={(e) => setQ(e.target.value)} wrapperClassName="min-w-0 flex-1 sm:max-w-xs" />
           <SegmentedControl label="Filter" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "low", label: `Low only${low ? ` (${low})` : ""}` }]} />
+          <SegmentedControl label="Sort" value={sort} onChange={setSort} options={[{ value: "default", label: "Default" }, { value: "new", label: "New stock" }, { value: "old", label: "Old stock" }]} />
           {archivedCount > 0 && <Switch label={`Show archived (${archivedCount})`} checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="ml-auto" />}
         </div>
         {loading ? (
@@ -188,12 +208,13 @@ export function InventoryTab({ canEdit = true, onChanged, highlight = [], action
       </Card>}
 
       <AddItemDialog open={addOpen} onOpenChange={(o) => closeAction(o, setAddOpen)} onDone={done} />
+      {promptOpen && <PromptAddSheet kind="stock" open onClose={() => setPromptOpen(false)} onDone={done} />}
       <ImportStockDialog key={imp.nonce} open={imp.open} onOpenChange={(o) => closeAction(o, (v) => setImp((s) => ({ ...s, open: v })))} existingNames={(all ?? []).map((i) => i.name)} onDone={done}
         onViewStock={(ids) => goto("inventory", undefined, { highlight: ids.join(",") })} />
       <AdjustDialog open={adjust.open} onOpenChange={(o) => setAdjust((s) => ({ ...s, open: o }))} items={items} initialItemId={adjust.itemId} onDone={done} />
       <CountDialog open={countOpen} onOpenChange={setCountOpen} items={items} onDone={done} />
       <ReorderEmailDialog open={!!mail} onClose={() => setMail(null)} suppliers={suppliers ?? []} items={items} itemIds={mail?.itemIds} onDone={done} />
-      <EditItemDialog item={edit} onClose={() => setEdit(null)} onDone={done} />
+      <EditItemDialog item={edit} canEdit={canEdit} onClose={() => setEdit(null)} onDone={done} />
       <LedgerSheet item={ledger} onClose={() => setLedger(null)} onOpenInvoice={(id) => { setLedger(null); openInvoice(id); }} />
     </>
   );

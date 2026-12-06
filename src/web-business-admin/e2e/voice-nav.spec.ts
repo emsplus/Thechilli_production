@@ -38,9 +38,9 @@ test("the chip says Starting… until Chrome really starts (no onstart / audiost
   await page.addInitScript(() => { (window as unknown as { __qaNoStartFirst: boolean }).__qaNoStartFirst = true; });
   await openAs(page, m.token, "/pos", m.refresh);
   await expect(page.getByRole("button", { name: /^Matar Paneer,/ }).first()).toBeVisible();
-  await expect(page.getByTestId("hands-free")).toHaveAccessibleName("Hands-free “Hey Zonov”: Starting…");
+  await expect(page.getByTestId("hands-free")).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Starting…$/);
   await expect(page.getByTestId("auto-status")).not.toHaveText(/Waiting for “Hey Zonov”/);
-  await expect(page.getByTestId("hands-free")).toHaveAccessibleName("Hands-free “Hey Zonov”: Listening", { timeout: 8000 });
+  await expect(page.getByTestId("hands-free")).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Listening$/, { timeout: 8000 });
   expect(await qa(page, "count")).toBeGreaterThanOrEqual(2); // the silent one was destroyed and recreated
   await qa(page, "final", "hey zonov");
   await expect(page.getByRole("dialog")).toBeVisible();

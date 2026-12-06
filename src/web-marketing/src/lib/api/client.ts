@@ -46,6 +46,7 @@ export function createApi(opts: HttpOptions) {
       activities: (id: Id) => r<T.ActivityOut[]>("GET", `/leads/${id}/activities`),
       addActivity: (id: Id, b: T.ActivityCreate) => r<T.ActivityOut>("POST", `/leads/${id}/activities`, { body: b }),
       merge: (id: Id, source_id: Id) => r<T.LeadOut>("POST", `/leads/${id}/merge`, { body: { source_id } }),
+      scheduleDraft: (id: Id, prompt: string) => r<{ demo: T.DemoCreate | null; followups: { type: T.ActivityType; summary: string; due_at: string | null }[]; warnings: string[] }>("POST", `/leads/${id}/schedule-draft`, { body: { prompt } }),
       scheduleDemo: (id: Id, b: T.DemoCreate) => r<T.DemoOut>("POST", `/leads/${id}/demos`, { body: b }),
     },
     activities: {

@@ -6,6 +6,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import (
+    aggregator,
     ai,
     attendance,
     audit,
@@ -16,6 +17,7 @@ from app.api.v1 import (
     comms,
     crm,
     delivery,
+    dispatch,
     expenses,
     inventory,
     leave,
@@ -29,6 +31,7 @@ from app.api.v1 import (
     printing,
     provision,
     public,
+    reconciliation,
     recipe_ai,
     reorder,
     reports,
@@ -48,6 +51,8 @@ from app.api.v1 import face as face_api
 from app.api.v1 import mfa as mfa_api
 from app.api.v1 import push as push_api
 from app.api.v1 import setup as setup_api
+from app.api.v1 import credit as credit_api
+from app.api.v1 import prompt_draft as prompt_draft_api
 from app.api.v1 import table_qr as table_qr_api
 from app.api.v1 import wallet as wallet_api
 from app.core import errors, tenancy  # noqa: F401 - tenancy installs the per-transaction tenant listener
@@ -149,6 +154,7 @@ v1.include_router(sync.router)
 v1.include_router(crm.router)
 v1.include_router(reports.router)
 v1.include_router(ai.router)
+v1.include_router(ai.voice_router)
 v1.include_router(audit.router)
 v1.include_router(system.router)
 v1.include_router(restaurant.router)
@@ -167,11 +173,16 @@ v1.include_router(voice_wake.router)
 v1.include_router(printing.router)
 v1.include_router(comms.router)
 v1.include_router(online_payments.router)
+v1.include_router(reconciliation.router)
 v1.include_router(delivery.router)
+v1.include_router(dispatch.router)
+v1.include_router(aggregator.router)
 v1.include_router(provision.accept_router)
 v1.include_router(waiter.router)
 v1.include_router(wallet_api.router)
 v1.include_router(table_qr_api.router)
+v1.include_router(credit_api.router)
+v1.include_router(prompt_draft_api.router)
 
 
 @v1.get("/health", tags=["system"])

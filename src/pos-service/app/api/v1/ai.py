@@ -15,6 +15,8 @@ from app.schemas.common import ORM, OrderIn, OrderLineIn
 from app.services import ai as svc, ai_actions, ai_providers, audit, orders as order_svc, outlets, voice_order as voice
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_feature("ai"))])
+# Voice / typed order taking is its OWN Super-Admin-toggleable feature (voice.order), independent of Ask AI (ai.copilot).
+voice_router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_feature("voice"))])
 
 
 class ChatIn(BaseModel):
@@ -145,7 +147,7 @@ class VoiceOrderOut(BaseModel):
     model_used: bool = False  # true: the AI model was asked (provider gemini, audio or a phrase the parser was unsure of)
 
 
-@router.post("/voice-order", response_model=VoiceOrderOut)
+@voice_router.post("/voice-order", response_model=VoiceOrderOut)
 def voice_order(file: UploadFile | None = File(default=None), text: str | None = Form(default=None),
                 language: str | None = Form(default=None, max_length=10),
                 p: Principal = Depends(require_perm(P.VOICE_USE)),
@@ -248,7 +250,7 @@ class VoiceCommitOut(BaseModel):
     replayed: bool  # true: this op_id was already committed; nothing new was created
 
 
-@router.post("/voice-order/commit", response_model=VoiceCommitOut)
+@voice_router.post("/voice-order/commit", response_model=VoiceCommitOut)
 def voice_commit(data: VoiceCommitIn, p: Principal = Depends(require_perm(P.VOICE_USE)), db: Session = Depends(get_db)):
     """Creates the order (and sends the KOT) from a CONFIRMED voice list. Items, options and prices are re-validated and
     re-priced by the normal order service; nothing the client or the model says about prices is used. Replaying the same

@@ -71,7 +71,7 @@ test("Devanagari and Hinglish dish names on the 44-dish menu: right dishes, righ
   expect((await lineTexts(page)).join()).not.toContain("Butter Chicken");
 });
 
-test("a dish staff place by hand is learnt on this device (server copy blocked) and used next time; Voice phrases shows it", async ({ page, request }) => {
+test("a dish staff place by hand is learnt on this device (server copy blocked) and used next time", async ({ page, request }) => {
   test.setTimeout(180_000);
   const s = await seedDemo(request);
   await fakeSpeech(page);
@@ -111,15 +111,11 @@ test("a dish staff place by hand is learnt on this device (server copy blocked) 
   await expect(page.getByText(/1 item added to/).last()).toBeVisible();
   expect((await page.evaluate(() => JSON.parse(localStorage.getItem("pos.dishLearned.v1")!))).items).toHaveLength(1);
 
-  await page.unroute("**/menu/voice-aliases");
-  await page.goto("/manage?tab=menu");
-  await page.getByRole("tab", { name: "Voice phrases" }).click();
-  await expect(page.getByTestId("device-lesson")).toHaveCount(1);
-  await expect(page.getByTestId("device-lesson")).toContainText("cutting chai");
-  await expect(page.getByTestId("device-lesson")).toContainText("Masala Chai");
+  // (the Manage > Menu > Voice phrases screen is not shown any more, owner 2026-11-13: the lesson itself is checked above)
 });
 
-test("suggested pronunciations: generated for every dish, accept saves for every till, edit then save, delete hides; axe clean", async ({ page, request }) => {
+// Voice phrases is hidden (owner 2026-11-13; code and API stay), so its screen cannot be driven.
+test.skip("suggested pronunciations: generated for every dish, accept saves for every till, edit then save, delete hides; axe clean", async ({ page, request }) => {
   test.setTimeout(180_000);
   const s = await seedDemo(request);
   await openAs(page, s.token, "/manage?tab=menu", s.refresh);

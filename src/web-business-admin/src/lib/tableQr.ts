@@ -7,7 +7,7 @@ import { apiRequest as request } from "./api";
  */
 export interface QrLinks { menu_url: string; review_url: string }
 export interface QrTable extends QrLinks { table_id: string; label: string; area: string; seats: number; gen: number; regenerated_at: string | null }
-export interface QrSettings { menu_enabled: boolean; reviews_enabled: boolean; google_review_url: string | null }
+export interface QrSettings { menu_enabled: boolean; reviews_enabled: boolean; ordering_enabled?: boolean; confirm_by_staff?: boolean; google_review_url: string | null }
 export interface QrOverview extends QrSettings {
   restaurant_name: string;
   base_url: string;

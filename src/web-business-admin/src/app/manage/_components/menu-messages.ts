@@ -46,6 +46,7 @@ export const MENU_MSG = {
   list: { en: "List", hi: "सूची", hinglish: "List" },
   exportCsv: { en: "Export CSV", hi: "CSV निर्यात", hinglish: "CSV export" },
   manageCats: { en: "Manage categories", hi: "श्रेणियाँ प्रबंधित करें", hinglish: "Categories manage karein" },
+  addWithPrompt: { en: "Add with a prompt", hi: "प्रॉम्प्ट से जोड़ें", hinglish: "Prompt se add karein" },
   addItem: { en: "Add item", hi: "आइटम जोड़ें", hinglish: "Item jodein" },
   filterCat: { en: "Filter by category", hi: "श्रेणी के अनुसार छाँटें", hinglish: "Category ke hisaab se filter karein" },
   all: { en: "All", hi: "सभी", hinglish: "Sabhi" },

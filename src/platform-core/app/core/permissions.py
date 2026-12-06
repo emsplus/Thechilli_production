@@ -1,7 +1,7 @@
 """Roles and permissions. The matrix in docs/DESIGN.md is generated from this."""
 ALL = [
     "staff.read", "staff.manage", "service_clients.manage",
-    "tenants.read", "tenants.write", "tenants.suspend",
+    "tenants.read", "tenants.write", "tenants.suspend", "tenants.reset_data",
     "onboarding.read", "onboarding.manage",
     "catalog.read", "catalog.manage",
     "subscriptions.read", "subscriptions.manage",
@@ -14,7 +14,7 @@ ALL = [
     "analytics.read", "analytics.export", "marketing.read",
     "wallet.read", "wallet.adjust", "billing_settings.manage",  # PAYG wallet (docs/PAYG_BILLING.md)
 ]
-_ADMIN_EXCLUDED = {"staff.manage", "service_clients.manage", "config.write", "support_access.use", "wallet.adjust"}
+_ADMIN_EXCLUDED = {"tenants.reset_data", "staff.manage", "service_clients.manage", "config.write", "support_access.use", "wallet.adjust"}
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "super_admin": frozenset(p for p in ALL if p != "support_access.use"),
     "platform_admin": frozenset(p for p in ALL if p not in _ADMIN_EXCLUDED),

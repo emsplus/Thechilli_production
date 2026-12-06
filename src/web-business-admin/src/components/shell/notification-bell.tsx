@@ -3,17 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Banknote, Bell, BellRing, Package, ReceiptText, Volume2, VolumeX } from "lucide-react";
+import { Banknote, Bell, BellRing, HandHelping, Package, QrCode, ReceiptText, Volume2, VolumeX } from "lucide-react";
 import { Button, Sheet } from "@chilli/ui";
 import { toast } from "@/components/ui";
 import { TakePayment } from "@/components/pos/TakePayment";
 import { api, ApiError } from "@/lib/api";
-import { bellSoundOn, chime, setBellSound } from "@/lib/chime";
+import { alarm, bellSoundOn, chime, setBellSound } from "@/lib/chime";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/datetime";
 import { formatCurrency } from "@/lib/money";
 import { useCurrency } from "@/lib/taxConfig";
 import { isReminder, markBillRequestsRead, refreshBillRequests, reminderText, requestKey, requestLabel, useBillRequests } from "@/lib/billRequests";
+import { guestApi, guestItems, guestLabel, requestApi, useGuestOrders, useGuestRequests, type GuestOrder, type GuestRequest } from "@/lib/guestOrders";
 import { useOpenAlerts } from "@/lib/useOpenAlerts";
 import { useCan } from "@/lib/useRole";
 import type { Bill, BillRequest } from "@/lib/types";
@@ -74,8 +75,46 @@ export function NotificationBell() {
     }
   }, [openBill, takePayment, money]);
   const { requests, reminders, unread, seen } = useBillRequests(canBill, onArrived);
+  // QR guest orders: waiting for staff (accept / reject) or already in the kitchen (Seen). Same people who can place orders.
+  const canGuest = ready && can("orders.create");
+  const { list: guests, refresh: refreshGuests } = useGuestOrders(canGuest, useCallback((fresh: GuestOrder[]) => {
+    for (const g of fresh) toast.message(g.status === "pending" ? `${guestLabel(g)}: a guest order is waiting` : `${guestLabel(g)}: a guest order reached the kitchen`,
+      { id: `guest-${g.id}`, duration: 12_000, description: guestItems(g) });
+  }, []));
+  // A guest order waiting for staff rings LOUD every second for the first 2 minutes, then every 3 seconds, until someone accepts or rejects it
+  // (while this tab is visible and the bell sound is on).
+  // Guest requests from a table (clean, water, bill...) that no waiter can take: they ring here until someone taps Done.
+  const { list: reqs, refresh: refreshReqs } = useGuestRequests(canGuest, useCallback((fresh: GuestRequest[]) => {
+    for (const r of fresh) toast.message(`Table ${r.table ?? "?"}: ${r.label}`, { id: `req-${r.id}`, duration: 12_000, description: r.note ?? undefined });
+  }, []));
+  const [reqBusy, setReqBusy] = useState<string | null>(null);
+  const markDone = useCallback(async (r: GuestRequest) => {
+    setReqBusy(r.id);
+    try { await requestApi.done(r.id); } catch (e) { toast.error("Could not mark it done", { description: e instanceof ApiError ? e.message : "Please try again." }); }
+    finally { setReqBusy(null); void refreshReqs(); }
+  }, [refreshReqs]);
+  const waitingGuests = guests.filter((g) => g.status === "pending").length + reqs.filter((r) => !r.to_waiter).length; // a request that went to a waiter is listed here but does not ring here
+  useEffect(() => {
+    if (!waitingGuests) return;
+    const started = Date.now();
+    let t: ReturnType<typeof setTimeout>;
+    const ring = () => {
+      if (document.visibilityState === "visible" && bellSoundOn()) alarm();
+      t = setTimeout(ring, Date.now() - started < 120_000 ? 1000 : 3000);
+    };
+    ring();
+    return () => clearTimeout(t);
+  }, [waitingGuests]);
+  const [guestBusy, setGuestBusy] = useState<string | null>(null);
+  const decide = useCallback(async (g: GuestOrder, what: "accept" | "reject") => {
+    setGuestBusy(g.id);
+    try {
+      if (what === "accept") { await guestApi.accept(g.id); toast.success(`${guestLabel(g)}: sent to the kitchen`); } else { await guestApi.reject(g.id); toast.message(`${guestLabel(g)}: guest order rejected`); }
+    } catch (e) { toast.error(what === "accept" ? "Could not accept it" : "Could not reject it", { description: e instanceof ApiError ? e.message : "Please try again." }); }
+    finally { setGuestBusy(null); void refreshGuests(); }
+  }, [refreshGuests]);
   useEffect(() => { if (!open) return; const t = () => setNow(Date.now()); t(); const i = setInterval(t, 30_000); return () => clearInterval(i); }, [open]);
-  const count = unread.length + alerts;
+  const count = unread.length + alerts + guests.length + reqs.length;
   const unreadReminders = reminders.filter((r) => !seen.has(requestKey(r))).length;
   const toggleSound = () => { const on = !sound; setSound(on); setBellSound(on); if (on) chime(); }; // the tap also unlocks audio for later reminders
   const label = count > 0 ? `Notifications, ${count} new` : "Notifications";
@@ -83,8 +122,8 @@ export function NotificationBell() {
     <>
       <button type="button" aria-label={label} title="Notifications" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} data-testid="notification-bell"
         className={cn("relative grid size-11 shrink-0 place-items-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-          (open || pathname.startsWith("/alerts")) && "bg-primary-soft text-primary-soft-fg", unread.length > 0 && "text-danger-fg")}>
-        {unread.length > 0 ? <BellRing aria-hidden className="size-5" /> : <Bell aria-hidden className="size-5" />}
+          (open || pathname.startsWith("/alerts")) && "bg-primary-soft text-primary-soft-fg", (unread.length > 0 || waitingGuests > 0) && "text-danger-fg")}>
+        {unread.length > 0 || waitingGuests > 0 ? <BellRing aria-hidden className={cn("size-5", waitingGuests > 0 && "animate-pulse")} /> : <Bell aria-hidden className="size-5" />}
         {count > 0 && <span aria-hidden data-testid="notification-count" className="tnum absolute right-0.5 top-0.5 grid min-w-[1.15rem] place-items-center rounded-full bg-danger-solid px-1 text-[0.65rem] font-bold leading-[1.15rem] text-white ring-2 ring-surface">{count > 9 ? "9+" : count}</span>}
       </button>
       <Sheet side="right" open={open} onOpenChange={setOpen} title="Notifications"
@@ -93,6 +132,44 @@ export function NotificationBell() {
           {canBill && <Button variant="ghost" aria-pressed={sound} onClick={toggleSound} data-testid="bell-sound" iconStart={sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}>{sound ? "Sound on" : "Sound off"}</Button>}
         </div> : undefined}>
         <div className="space-y-5">
+          {canGuest && reqs.length > 0 && (
+            <section aria-labelledby="nb-req">
+              <h3 id="nb-req" className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg"><HandHelping aria-hidden className="size-4" />Guest requests
+                <span className="rounded-full bg-danger-soft px-2 text-xs font-bold text-danger-fg">{reqs.length}</span></h3>
+              <ul className="space-y-2" data-testid="guest-requests">
+                {reqs.map((r) => (
+                  <li key={r.id} data-testid="guest-request" className="rounded-xl border border-warning bg-warning-soft p-3">
+                    <p className="font-semibold text-fg">Table {r.table ?? "?"} · {r.label}</p>
+                    {r.note && <p className="text-sm text-fg">{r.note}</p>}
+                    <time className="block text-xs text-fg-subtle" dateTime={r.created_at}>{now ? relativeTime(r.created_at, now) : ""}</time>
+                    <div className="mt-2"><Button variant="primary" loading={reqBusy === r.id} onClick={() => void markDone(r)}>Done</Button></div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {canGuest && guests.length > 0 && (
+            <section aria-labelledby="nb-guest">
+              <h3 id="nb-guest" className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg"><QrCode aria-hidden className="size-4" />Guest orders (QR)
+                <span className="rounded-full bg-danger-soft px-2 text-xs font-bold text-danger-fg">{guests.length}</span></h3>
+              <ul className="space-y-2" data-testid="guest-orders">
+                {guests.map((g) => (
+                  <li key={g.id} data-testid="guest-order" data-status={g.status} className={cn("rounded-xl border p-3", g.status === "pending" ? "border-warning bg-warning-soft" : "border-border bg-surface")}>
+                    <p className="font-semibold text-fg">{guestLabel(g)} · {g.status === "pending" ? "waiting for you" : "sent to the kitchen"}</p>
+                    <p className="text-sm text-fg">{guestItems(g)}</p>
+                    {(g.guest_name || g.guest_phone || g.note) && <p className="text-xs text-fg-muted">{[g.guest_name, g.guest_phone, g.note].filter(Boolean).join(" · ")}</p>}
+                    <time className="block text-xs text-fg-subtle" dateTime={g.created_at}>{now ? relativeTime(g.created_at, now) : ""}</time>
+                    <div className="mt-2 flex gap-2">
+                      {g.status === "pending" ? (<>
+                        <Button variant="primary" loading={guestBusy === g.id} onClick={() => void decide(g, "accept")}>Accept and send to kitchen</Button>
+                        <Button variant="secondary" disabled={guestBusy === g.id} onClick={() => void decide(g, "reject")}>Reject</Button>
+                      </>) : <Button variant="secondary" onClick={() => void guestApi.seen([g.id]).then(refreshGuests)}>Seen</Button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {canBill && reminders.length > 0 && (
             <section aria-labelledby="nb-pay">
               <h3 id="nb-pay" className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg"><Banknote aria-hidden className="size-4" />Waiting to pay

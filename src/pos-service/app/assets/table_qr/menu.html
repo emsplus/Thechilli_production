@@ -11,6 +11,7 @@
 <link rel="icon" href="/qr-static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/qr-static/tq.css">
 <script src="/qr-static/common.js" defer></script>
+<script src="/qr-static/game.js" defer></script>
 <script src="/qr-static/menu.js" defer></script>
 </head>
 <body>
@@ -24,11 +25,19 @@
       <label class="sr" for="q">Search the menu</label>
       <input id="q" type="search" placeholder="Search dishes" autocomplete="off" enterkeyhint="search">
     </div>
+    <div class="foodfilter" id="foodfilter" role="group" aria-label="Show" hidden>
+      <button type="button" data-food="all" aria-pressed="true">All</button>
+      <button type="button" data-food="veg" aria-pressed="false"><span class="dot veg" aria-hidden="true"></span>Veg</button>
+      <button type="button" data-food="nonveg" aria-pressed="false"><span class="dot nonveg" aria-hidden="true"></span>Non-veg</button>
+    </div>
     <nav class="chips" id="chips" aria-label="Menu sections" hidden></nav>
   </div>
 </header>
 <main id="main" aria-busy="true">
   <div id="loading" role="status" aria-label="Loading the menu"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  <section id="track" class="tracks" hidden aria-live="polite" aria-label="Your orders"></section>
+  <section id="callstaff" class="callstaff" hidden aria-label="Call the staff"></section>
+  <section id="tqgame" class="tqgame" aria-label="Games"></section>
   <div id="menu"></div>
   <p id="none" class="empty" hidden>No dishes match your search.</p>
   <div id="state" class="state" hidden role="alert"></div>
@@ -60,8 +69,8 @@
 </div>
 <div id="orderdone" class="thanks" hidden role="status">
   <div class="big">&#10003;</div>
-  <h2>Sent to the kitchen</h2>
-  <p>Your order has reached the kitchen. Pay at the counter whenever you're ready.</p>
+  <h2 id="donetitle">Sent to the kitchen</h2>
+  <p id="donetext">Your order has reached the kitchen. Pay at the counter whenever you're ready.</p>
   <button id="orderagain" type="button" class="btn secondary block">Order more</button>
 </div>
 <footer>Menu by <strong>Chilli Agent</strong></footer>

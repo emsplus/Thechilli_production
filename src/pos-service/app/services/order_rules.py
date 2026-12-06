@@ -21,6 +21,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.credit import BillCredit
 from app.models.core import (
     Bill, DiningTable, Kot, MenuItem, MenuVariant, Order, OrderStatus, OrderType, Payment, Printer, PrintHub, PrintJob,
     Restaurant,
@@ -90,7 +91,8 @@ def _unpaid_billed(db: Session, table_ids: list[uuid.UUID], exclude: uuid.UUID |
     paid = select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.bill_id == Bill.id).scalar_subquery()
     q = (select(Order, Bill).join(Bill, Bill.order_id == Order.id)
          .where(Order.table_id.in_(table_ids), Order.status == OrderStatus.billed, Bill.status == "active",
-                Bill.total > paid, Bill.finalized_at > func.now() - UNPAID_BILL_HOLDS_TABLE)
+                Bill.total > paid, Bill.finalized_at > func.now() - UNPAID_BILL_HOLDS_TABLE,
+                ~select(BillCredit.bill_id).where(BillCredit.bill_id == Bill.id).exists())  # on the customer's khata: the table is free
          .order_by(Order.created_at))
     if exclude is not None:
         q = q.where(Order.id != exclude)

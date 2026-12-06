@@ -6,6 +6,11 @@ const TO_BASE: Record<string, [BaseUnit, number]> = {
 const ALIAS: Record<string, string> = { gms: "g", kilos: "kg", kilogram: "kg", kilograms: "kg", litres: "l", liters: "l", ltrs: "l", millilitre: "ml", millilitres: "ml", centilitre: "cl", centilitres: "cl", decilitre: "dl", gal: "gallon", gallons: "gallon", pints: "pint", pt: "pint", ounce: "oz", ounces: "oz", lbs: "lb", pound: "lb", pounds: "lb", doz: "dozen", dozens: "dozen", portions: "portion", prtn: "portion", prtns: "portion", prt: "portion", port: "portion", gm: "g", gram: "g", grams: "g", kgs: "kg", kilo: "kg", litre: "l", liter: "l", ltr: "l", lt: "l", piece: "pcs", pieces: "pcs", pc: "pcs", nos: "pcs", each: "pcs", unit: "pcs", units: "pcs" };
 export const normalizeUnit = (u: string) => { const c = u.trim().toLowerCase().replace(/\.$/, ""); return ALIAS[c] ?? c; };
 export function unitsFor(base: string | undefined): string[] { return UNITS_BY_BASE[(base as BaseUnit) ?? "g"] ?? UNITS_BY_BASE.g; }
+/** Every unit code this file knows that shares a dimension with `base` (e.g. "g" -> g, kg, mg, oz, lb). For pickers only: the server is the source of truth on what a conversion row may use. */
+export function unitsOfDimension(base: string | undefined): string[] {
+  const b = (base as BaseUnit) ?? "g";
+  return Object.keys(TO_BASE).filter((u) => TO_BASE[u][0] === b).sort();
+}
 /** Base unit a unit converts to, or null when unknown. */
 export function baseOf(unit: string): BaseUnit | null { return TO_BASE[normalizeUnit(unit)]?.[0] ?? null; }
 /** Factor to the base unit (display estimates only, e.g. recipe previews; the server does the real conversion). */

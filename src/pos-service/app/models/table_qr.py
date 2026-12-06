@@ -39,6 +39,8 @@ class TableQrSettings(Base):
     # Customer self-ordering (docs/TABLE_QR_ORDERING.md): off by default -- a table-bound QR becomes a cart that sends
     # straight to the kitchen like a waiter's own order; payment is still at the counter (no online checkout in v1).
     ordering_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Guest orders wait for a waiter / cashier to accept (models/guest_order.py) instead of going straight to the kitchen.
+    confirm_by_staff: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     google_review_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     general_gen: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -18,8 +18,14 @@ export const ALLOWED: Rule[] = [
   r("PATCH", `/tenants/${seg}`), // display_name / business_types only (platform-core body validation; never orders/menus/customers)
   r("POST", `/tenants/${seg}/(suspend|reactivate|close)`),
   r("GET", `/tenants/${seg}/subscription`), r("POST", `/tenants/${seg}/subscription`), r("POST", `/tenants/${seg}/subscription/cancel`),
+  // Read-only sales (bills, best sellers) live-read from the POS, and the audited "delete chosen bills" action (second factor
+  // required; platform-core enforces staff_only + step_up + tenants.reset_data, this just lets the request through).
+  r("GET", `/tenants/${seg}/sales`), r("GET", `/tenants/${seg}/orders`), r("POST", `/tenants/${seg}/orders/delete`),
   r("GET", "/onboarding/applications"), r("GET", `/onboarding/applications/${seg}`),
+  r("POST", "/onboarding/ai-draft"), // draft only, never saved by this call (docs/PROMPT_DRAFT.md)
+  r("POST", "/onboarding/applications"), // create: only after staff review the (possibly AI-drafted) form
   r("POST", `/onboarding/applications/${seg}/(review|approve|reject|provision)`),
+  r("POST", `/onboarding/applications/${seg}/provisioning/(resend-invite|retry|refresh)`),
   r("GET", "/features"), r("GET", "/plans"), r("POST", "/plans"), r("PUT", `/plans/${seg}`), r("GET", `/plans/${seg}/versions`),
   r("POST", `/plans/${seg}/(retire|reactivate)`),
   r("GET", "/analytics/overview"), r("GET", "/analytics/export"), r("GET", "/marketing/(team|referrals|commissions)"), r("GET", "/subscriptions"),
@@ -43,7 +49,7 @@ export const ALLOWED: Rule[] = [
 export const isAllowed = (method: string, path: string) => ALLOWED.some((a) => a.method === method.toUpperCase() && a.pattern.test(path));
 
 /** Query params the UI actually uses (src/lib/api/endpoints.ts). Everything else is dropped before it reaches platform-core. */
-export const ALLOWED_QUERY = new Set(["limit", "offset", "status", "q", "source", "tenant", "invoice_id", "active", "action", "actor_id", "since", "until", "report", "type", "severity", "from", "to", "kind", "month", "format"]);
+export const ALLOWED_QUERY = new Set(["limit", "offset", "status", "q", "source", "tenant", "invoice_id", "active", "action", "actor_id", "since", "until", "report", "type", "severity", "from", "to", "kind", "month", "format", "start", "end"]);
 
 export function filterQuery(sp: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams();

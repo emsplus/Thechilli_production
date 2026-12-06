@@ -29,6 +29,7 @@ const MSG = {
   added: { en: "Payments added", hi: "जोड़े गए भुगतान", hinglish: "Jode gaye payments" },
   remove: { en: "Remove {kind} {amt}", hi: "हटाएं {kind} {amt}", hinglish: "Hatayein {kind} {amt}" },
   method: { en: "Payment method", hi: "भुगतान का तरीका", hinglish: "Payment ka tareeka" },
+  udhaar: { en: "Put on udhaar (khata)", hi: "उधार (खाता) में डालें", hinglish: "Udhaar (khata) mein dalein" },
   upiNote: { en: "UPI is recorded as \"Other\" for now. ", hi: "UPI अभी \"अन्य\" के रूप में दर्ज होता है। ", hinglish: "UPI abhi \"Other\" ke roop mein darj hota hai. " },
   upiCheck: { en: "Check the customer's payment screen before you confirm.", hi: "पक्का करने से पहले ग्राहक की पेमेंट स्क्रीन देख लें।", hinglish: "Pakka karne se pehle customer ki payment screen dekh lein." },
   cashIn: { en: "Cash received", hi: "नकद मिला", hinglish: "Cash mila" },
@@ -55,8 +56,8 @@ const paiseText = (p: bigint) => `${p / 100n}.${String(p % 100n).padStart(2, "0"
  * before the confirm. UPI is recorded as the API's "other" method (no UPI method or gateway exists yet).
  * `onPay` should throw to keep the sheet open (the caller shows the message).
  */
-export function PaySheet({ open, onClose, balance, currency, initialKind, busy, onPay, payeeName }: {
-  payeeName?: string; open: boolean; onClose: () => void; balance: string; currency: string; initialKind: TenderKind; busy: boolean;
+export function PaySheet({ open, onClose, balance, currency, initialKind, busy, onPay, payeeName, onUdhaar }: {
+  onUdhaar?: () => void; payeeName?: string; open: boolean; onClose: () => void; balance: string; currency: string; initialKind: TenderKind; busy: boolean;
   onPay: (lines: PayLine[]) => Promise<void>;
 }) {
   const t = useMsg(MSG);
@@ -98,6 +99,7 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
   return (
     <Sheet side={wide ? "right" : "bottom"} open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }} title={t("title")} description={t("balance", { amt: money(balance) })} locale={locale}
       footer={<div className="flex w-full flex-col gap-2">
+        {onUdhaar && <Button size="lg" variant="secondary" className="w-full" disabled={busy} onClick={onUdhaar}>{t("udhaar")}</Button>}
         {plan.canSplit && <Button size="lg" className="w-full" disabled={busy} onClick={split}>{t("split", { amt: money(plan.applied), kind: KIND_LABEL[kind] })}</Button>}
         <Button variant="primary" size="pay" className="w-full" loading={busy} disabled={!plan.canConfirm} onClick={() => void confirm()}>
           {t("confirm")}{plan.canConfirm ? ` ${money(balance)}` : ""}
@@ -169,7 +171,7 @@ function quickNotes(remaining: string): string[] {
   return [...out].slice(0, 3).map((v) => `${v}.00`);
 }
 
-function UpiQr({ uri }: { uri: string }) {
+export function UpiQr({ uri }: { uri: string }) {
   const m = useMemo(() => { try { return qrMatrix(uri); } catch { return null; } }, [uri]);
   if (!m) return null;
   const n = m.length + 8;

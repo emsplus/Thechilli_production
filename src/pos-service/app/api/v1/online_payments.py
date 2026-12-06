@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import P, Principal, require_perm
+from app.api.deps import P, Principal, require_feature, require_perm
 from app.core.config import settings
 from app.core.db import get_db
 from app.schemas.online_payments import (
@@ -12,7 +12,7 @@ from app.schemas.online_payments import (
 from app.services import online_payments as svc
 from app.services.payments_client import PaymentsClient, get_payments_client, is_configured, secret_prefix_for
 
-router = APIRouter(tags=["online-payments"])
+router = APIRouter(tags=["online-payments"], dependencies=[Depends(require_feature("payments"))])
 
 
 def _account_out(p: Principal, acc) -> ProviderAccountOut:

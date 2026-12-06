@@ -21,12 +21,18 @@ h1, h2, h3 { margin: 0; }
 .hq-userlink { color: var(--c-fg); text-decoration: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-size: var(--text-sm); }
 .hq-userlink small { color: var(--c-fg-muted); font-size: var(--text-xs); }
 .hq-menu { display: none; }
+/* Desktop: header and side panel stay put; the panel scrolls on its own, so clicking a bottom item never jumps it to the top. */
+@media (min-width: 901px) {
+  .hq-top { position: sticky; top: 0; z-index: 20; }
+  .hq-nav { position: sticky; top: var(--hq-top-h, 3.5rem); align-self: start; height: calc(100dvh - var(--hq-top-h, 3.5rem)); overscroll-behavior: contain; }
+}
 .hq-nav { background: var(--c-surface); border-right: 1px solid var(--c-border); padding: var(--space-16) var(--space-12); overflow-y: auto; }
 .hq-nav ul { list-style: none; margin: 0; padding: 0; }
-.hq-nav > ul > li + li { margin-top: var(--space-16); }
-.hq-area { display: block; padding: var(--space-4) var(--space-12); font-size: var(--text-caption); letter-spacing: var(--ls-caption); text-transform: uppercase; color: var(--c-fg-muted); font-weight: 500; text-decoration: none; }
+.hq-nav > ul > li + li { margin-top: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--c-border); }
+.hq-area { display: block; padding: var(--space-4) var(--space-12); font-size: var(--text-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-fg); font-weight: 700; text-decoration: none; }
+.hq-nav li > ul { margin: var(--space-4) 0 0 var(--space-12); border-left: 2px solid var(--c-border); }
 a.hq-area { font-size: var(--text-sm); text-transform: none; letter-spacing: 0; color: var(--c-fg); padding: var(--space-8) var(--space-12); border-radius: var(--radius-sm); }
-.hq-item { display: block; padding: var(--space-8) var(--space-12); border-radius: var(--radius-sm); color: var(--c-fg); text-decoration: none; font-size: var(--text-sm); }
+.hq-item { display: block; padding: var(--space-8) var(--space-12); border-radius: var(--radius-sm); color: var(--c-fg); text-decoration: none; font-size: var(--text-sm); font-weight: 400; }
 .hq-item:hover, a.hq-area:hover { background: var(--c-surface-2); }
 .hq-item[aria-current="page"], a.hq-area[aria-current="page"] { background: var(--c-primary-subtle); color: var(--c-primary-soft-fg); font-weight: 600; box-shadow: inset 3px 0 0 var(--c-brand); }
 .hq-main { padding: var(--space-24); min-width: 0; max-width: 96rem; width: 100%; outline: none; }
@@ -92,6 +98,9 @@ a.hq-area { font-size: var(--text-sm); text-transform: none; letter-spacing: 0; 
 .hq-menu { justify-content: center; min-width: 44px; }
 .hq-area, .hq-item { display: flex; align-items: center; min-height: 44px; }
 .hq-nav > ul > li + li { margin-top: var(--space-8); }
+.hq-area--label { min-height: 32px; }
+.hq-eyebrow { margin: 0 0 var(--space-4); font-size: var(--text-caption); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; color: var(--c-primary-soft-fg, var(--c-fg-muted)); }
+.hq-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Tables scroll sideways inside their wrapper: sticky first column, plus edge shadows that show there is more to scroll to. */
 .ch-table-wrap {

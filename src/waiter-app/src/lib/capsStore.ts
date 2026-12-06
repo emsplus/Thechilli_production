@@ -33,6 +33,19 @@ const subscribe = (cb: () => void) => {
 /** Re-renders when /auth/me is refreshed or another restaurant signs in. Server render: restaurant defaults. */
 export const useProfile = (): BusinessProfile => useSyncExternalStore(subscribe, getProfile, () => RESTAURANT_PROFILE);
 
+/** Voice ordering (feature voice.order: Super Admin grant AND the owner's switch), from the kept /auth/me copy. Unknown / old server / no copy = on. */
+function voiceAllowed(): boolean {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(ME_KEY); } catch { /* storage blocked */ }
+  try {
+    const me = raw ? (JSON.parse(raw) as { rid?: string | null; features?: Record<string, boolean> }) : null;
+    const rid = auth.restaurantId;
+    if (!me || (me.rid && rid && me.rid !== rid)) return true;
+    return me.features?.["voice.order"] !== false;
+  } catch { return true; }
+}
+export const useVoiceAllowed = (): boolean => useSyncExternalStore(subscribe, voiceAllowed, () => true);
+
 export const allowedModesNow = (): ServiceMode[] => allowedModes(getProfile());
 export const defaultModeNow = (): ServiceMode => defaultMode(getProfile());
 export const homeRouteNow = () => homeRoute(getProfile());

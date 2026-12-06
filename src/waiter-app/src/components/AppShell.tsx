@@ -18,6 +18,7 @@ import { useLang, useT, type Key } from "@/lib/i18n";
 import { NavIcon } from "@/components/NavIcons";
 import { registerDefaultVoice } from "@/lib/voiceProvider";
 import { failedOrderCount, ordersWord, pendingOrderCount, shiftPending } from "@/lib/orderEntries";
+import { GuestRequests } from "@/components/GuestRequests";
 import { BootScreen } from "@/components/BootScreen";
 import { useRefreshAll } from "@/components/LiveStamp";
 
@@ -76,6 +77,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
   const shift = shiftPending(ops);
   const { ready } = useReady();
   const profile = useProfile();
+  const canGuest = useSyncExternalStore((cb) => auth.subscribe(cb), () => !!auth.token, () => false); // any signed-in staff may place orders; the server answers 403 / [] otherwise
   // A kitchen has no floor: its first tab is the new order (the menu), named for what the waiter does there.
   const nav = navItems(profile), newOrderFirst = !showTables(profile);
   const cartbar = path.startsWith("/menu") && cartCount > 0;
@@ -92,7 +94,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
         onTouchMove={(e) => { if (pullFrom.current !== null && e.touches[0].clientY - pullFrom.current > 90 && pull === "idle") setPull("armed"); }}
         onTouchEnd={() => { pullFrom.current = null; if (pull === "armed") { setPull("busy"); void refreshAll().finally(() => setPull("idle")); } }}>
         {pull !== "idle" && <div className="pullhint small muted" role="status">{pull === "armed" ? "Release to refresh" : "Refreshing..."}</div>}
-        <Banners />{children}
+        <Banners /><GuestRequests allowed={canGuest} />{children}
       </main>
       <nav className="nav" aria-label="Main">
         {nav.map((n) => (

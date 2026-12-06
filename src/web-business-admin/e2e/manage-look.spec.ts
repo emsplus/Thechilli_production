@@ -9,7 +9,7 @@ test("Manage looks like the original: left Manage panel, Overview content, new s
   await openAs(page, s.token, "/manage", s.refresh);
   const rail = page.getByRole("navigation", { name: "Manage sections" });
   // Overview; Operations (the screens that left the sidebar, each with its own URL); Set up. Billing: Chilli credit (ux/wallet-reset-report)
-  await expect(rail.getByRole("link")).toHaveText(["Overview", "Reservations", "Customers", "Reports", "Cash drawer", "End of day", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Staff", "Restaurant", "Billing", "Printers"]);
+  await expect(rail.getByRole("link")).toHaveText(["Overview", "Reservations", "Customers", "Udhaar / Khata", "Reports", "Cash drawer", "End of day", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Staff", "Restaurant", "Billing", "Features", "Printers"]);
   await expect(rail.getByRole("heading", { level: 2 })).toHaveText(["Operations", "Set up"]);
   await expect(rail.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();

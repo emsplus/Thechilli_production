@@ -19,6 +19,13 @@ describe("business capabilities (docs/BUSINESS_TYPES.md)", () => {
     expect(allowedType("indoor", c)).toBe("takeaway");
     expect(allowedType("delivery", c)).toBe("delivery");
   });
+  it("payments_online follows the payments.online entitlement when the server's capabilities do not carry it", () => {
+    const on = { features: { "payments.online": { enabled: true } } };
+    expect(bizCapsOf({ capabilities: KITCHEN as never, entitlements: on }).payments_online).toBe(true);
+    expect(bizCapsOf({ capabilities: KITCHEN as never, entitlements: { features: { "payments.online": { enabled: false } } } }).payments_online).toBe(false);
+    expect(bizCapsOf({ capabilities: KITCHEN as never }).payments_online).toBe(false);
+    expect(bizCapsOf({ capabilities: { ...KITCHEN, payments_online: true } as never }).payments_online).toBe(true);
+  });
   it("order types derive from the flags when the list is missing; never empty", () => {
     expect(bizCapsOf({ capabilities: { ...KITCHEN, order_types: undefined } as never }).order_types).toEqual(["takeaway", "delivery"]);
     expect(bizCapsOf({ capabilities: { ...KITCHEN, takeaway: false, delivery_orders: false, order_types: [] } as never }).order_types).toEqual(["takeaway"]);

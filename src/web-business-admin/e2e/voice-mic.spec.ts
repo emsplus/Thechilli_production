@@ -105,7 +105,7 @@ test.describe("the mic never stays dead (no reload)", () => {
       if (await qa(page, "newestListening")) await qa(page, "error", "network");
       await page.waitForTimeout(400);
     }
-    await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Reconnecting", { timeout: 30_000 });
+    await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Reconnecting$/, { timeout: 30_000 });
     await page.getByTestId("voice-reset").click();
     await expect(page.getByText("Microphone reset")).toBeVisible();
     await waiting(page);

@@ -143,15 +143,15 @@ test("a cashier keeps Customers and Cash drawer through Manage (only their entri
   await expect(side.locator("nav").getByRole("link")).toHaveText(["Chilli Agent", "Orders", "Kitchen", "Manage"]); // no Inventory; Manage holds their Customers / Cash drawer (a cashier has no reports.view)
 
   await side.getByRole("link", { name: "Manage", exact: true }).click();
-  await expect(page).toHaveURL(/\/customers$/); // the first screen they may use, with Manage's navigation beside it
+  await expect(page).toHaveURL(/\/khata$/); // the first screen they may use, with Manage's navigation beside it
   const rail = page.getByRole("navigation", { name: "Manage sections" });
-  await expect(rail.getByRole("link")).toHaveText(["Customers", "Cash drawer"]);
+  await expect(rail.getByRole("link")).toHaveText(["Udhaar / Khata", "Customers", "Cash drawer"]);
   await rail.getByRole("link", { name: "Cash drawer" }).click();
   await expect(page).toHaveURL(/\/cash$/);
   await expect(side.getByRole("link", { name: "Manage", exact: true })).toHaveAttribute("aria-current", "page");
   // the owner-only tabs are not theirs: /manage?tab=menu sends them to their own screens, never to the menu editor
   await page.goto("/manage?tab=menu");
-  await expect(page).toHaveURL(/\/customers$/);
+  await expect(page).toHaveURL(/\/khata$/);
 
   // a kitchen account has no Manage entry at all
   const kemail = `kitchen-${Date.now()}@example.in`;

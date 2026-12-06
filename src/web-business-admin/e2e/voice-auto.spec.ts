@@ -35,10 +35,10 @@ test("dine in table T3 + name + number + items: the order is created as indoor o
   await sheet.getByRole("button", { name: /^Add to order/ }).click();
 
   // once the table is chosen, type + table fold into one row on the order panel (audit C-05)
-  await expect(page.getByTestId("table-chosen")).toContainText("Dine-in");
+  await expect(page.getByTestId("table-chosen")).toContainText("Indoor");
   await expect(page.getByRole("group", { name: "Table" }).getByRole("button", { name: /T3/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("ticket-badge")).toHaveText("Dine-in · T3");
-  await expect(page.getByRole("tab", { name: /^Bill 1, Dine-in · T3,/ })).toBeVisible();
+  await expect(page.getByTestId("ticket-badge")).toHaveText("Table T3 · Indoor");
+  await expect(page.getByRole("tab", { name: /^Bill 1, Table T3 · Indoor,/ })).toBeVisible();
   await page.getByRole("button", { name: "Place order" }).click();
   await expect(page.getByRole("button", { name: "Make bill" })).toBeVisible();
   const [o] = await orders(request, s);
@@ -64,7 +64,7 @@ test("outdoor O2: the table's area decides the type, and staff can change it on 
   await expect(dlg.getByTestId("voice-table-hint")).toBeVisible(); // the table was cleared: choose again
   await dlg.getByLabel("Table").selectOption({ label: "O2" });
   await dlg.getByRole("button", { name: /^Add to order/ }).click();
-  await expect(page.getByTestId("ticket-badge")).toHaveText("Outdoor · O2");
+  await expect(page.getByTestId("ticket-badge")).toHaveText("Table O2 · Outdoor");
   await page.getByRole("button", { name: "Place order" }).click();
   await expect(page.getByRole("button", { name: "Make bill" })).toBeVisible();
   const [o] = await orders(request, s);

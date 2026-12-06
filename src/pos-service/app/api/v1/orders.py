@@ -268,6 +268,7 @@ def set_order_customer(order_id: uuid.UUID, data: OrderCustomerIn, p: Principal 
 @router.get("/kot", response_model=list[KotOut])
 def list_kots(status: KotStatus | None = None, outlet_id: uuid.UUID | None = None,
               p: Principal = Depends(require_perm(P.KOT_VIEW)), db: Session = Depends(get_db)):
+    kitchen.auto_finish(db, p.restaurant_id)  # "cooking done by itself after N minutes" (Manage > Restaurant > Kitchen)
     q = select(Kot).where(Kot.restaurant_id == p.restaurant_id,
                           Kot.outlet_id.in_(outlets.scope(p, outlet_id, all_by_default=False)))
     if status:

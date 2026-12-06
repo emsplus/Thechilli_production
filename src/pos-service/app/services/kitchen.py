@@ -56,6 +56,28 @@ def db_now(db: Session):
     return db.scalar(select(func.clock_timestamp()))
 
 
+def auto_finish(db: Session, restaurant_id: uuid.UUID) -> int:
+    """Nobody in the kitchen to tap Done: with `kitchen_auto_done_minutes` set, a ticket that arrived that long ago and is not finished
+    finishes by itself (KOT-only: Done; Track: Ready). Called whenever tickets are read, so the board, the waiter's ready notice and the
+    guest's phone all see it without a background job. Returns how many tickets it finished; commits only when it changed something."""
+    minutes = db.scalar(select(Restaurant.kitchen_auto_done_minutes).where(Restaurant.id == restaurant_id)) or 0
+    if minutes <= 0:
+        return 0
+    cutoff = db_now(db) - timedelta(minutes=minutes)
+    track = mode_of(db, restaurant_id) == TRACK
+    n = 0
+    for k in db.scalars(select(Kot).where(Kot.restaurant_id == restaurant_id, Kot.done_at.is_(None), Kot.created_at <= cutoff,
+                                          Kot.status.in_((KotStatus.pending, KotStatus.preparing))).with_for_update(skip_locked=True)):
+        if track:
+            k.status = KotStatus.ready
+        else:
+            mark_done(db, k)
+        n += 1
+    if n:
+        db.commit()
+    return n
+
+
 def done_for_bill(db: Session, p, order_id: uuid.UUID) -> int:
     """The bill of an order was generated: its kitchen tickets leave the Kitchen board (docs/KOT_ONLY_KITCHEN.md, "Bill generated").
     Every ticket of the order that is not cancelled and not yet done goes through mark_done (done_at, status served), one audit row
@@ -88,6 +110,7 @@ def active_ticket_clauses(db: Session, restaurant_id: uuid.UUID, outlet_ids: lis
 
 
 def in_kitchen_summary(db: Session, restaurant_id: uuid.UUID, outlet_ids: list[uuid.UUID]) -> dict:
+    auto_finish(db, restaurant_id)
     """THE shared "in kitchen" figure (Orders screen `GET /orders/summary` and the Kitchen board `GET /kot/summary` both call this):
     `in_kitchen` = number of ORDERS with at least one active ticket, `tickets` = number of active tickets."""
     clauses, cfg = active_ticket_clauses(db, restaurant_id, outlet_ids)

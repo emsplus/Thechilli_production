@@ -142,6 +142,8 @@ export interface InventoryItem {
   reorder_quantity?: string | null; suggested_quantity?: string; reorder_email?: ReorderEmailInfo | null;
 }
 export interface BulkItemPayload { name: string; base_unit: "g" | "ml" | "pcs"; reorder_level: string; opening_quantity?: string; opening_unit?: string; unit_cost?: string }
+/** Per-item unit conversion: `factor_to_base` units of the item's base unit = 1 `unit_code` (e.g. unit_code "box", factor_to_base "12" for a base unit of "pcs"). */
+export interface ItemConversion { unit_code: string; factor_to_base: string }
 export interface BulkCreateResult { created: InventoryItem[]; existing: InventoryItem[]; movements: number; replayed: boolean }
 export interface Supplier { id: string; name: string; trn: string | null; phone: string | null; email?: string | null; contact_name?: string | null; auto_reorder?: boolean; is_active?: boolean }
 export interface EmailSettings { configured: boolean; auto_enabled: boolean; window_hours: number }

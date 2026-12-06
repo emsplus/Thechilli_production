@@ -47,6 +47,9 @@ LEAVE_TABLES: tuple[str, ...] = ("leave_types", "leave_balances", "leave_request
 PAYROLL_TABLES: tuple[str, ...] = ("salary_structures", "payslips")  # payroll v1 (b6a8d0c2e4f7, docs/PAYROLL.md); = models/payroll.NEW_TABLES
 FACE_TABLES: tuple[str, ...] = ("face_enrollments", "face_challenges", "face_frames")  # face check-in v1 (c7b9e1d3f5a2, docs/FACE_ATTENDANCE.md); = models/face.NEW_TABLES
 PUSH_TABLES: tuple[str, ...] = ("push_subscriptions",)  # web push v1 (d1e3f5a7b9c2, docs/BILL_NOTIFICATIONS.md); = models/push.NEW_TABLES
+GUEST_REQUEST_TABLES: tuple[str, ...] = ("guest_requests",)  # QR guest requests: clean table, water... (f8b0d2e4a6c7); = models/guest_request.NEW_TABLES
+GUEST_ORDER_TABLES: tuple[str, ...] = ("guest_orders",)  # QR guest orders waiting for staff (d4f6a8c0e2b3); = models/guest_order.NEW_TABLES
+CREDIT_TABLES: tuple[str, ...] = ("bill_credits",)  # udhaar / khata (e5f7a9b1c3d4, docs/CREDIT_KHATA.md); = models/credit.NEW_TABLES
 LATER_DIRECT_TABLES: tuple[str, ...] = (
     "outlets", "user_outlet_access",  # PR 4 (a4f1c2d3e5b6), PR 7 (f9c6b7d8e0a1)
     # inventory / procurement (revision 7a2e9c4b1d60, models/inventory.py NEW_TABLES)
@@ -68,6 +71,9 @@ LATER_DIRECT_TABLES: tuple[str, ...] = (
     *STAFF_DEVICE_TABLES,  # device sessions, counter devices, staff PINs (f1a3c5e7b9d2)
     *VOICE_WAKE_TABLES,  # testing-phase wake-word samples (b8d2f4a6c0e3)
     *TABLE_QR_TABLES,  # table QR codes and guest reviews (c5e7a9b1d3f6)
+    *CREDIT_TABLES,  # udhaar / khata (e5f7a9b1c3d4)
+    *GUEST_REQUEST_TABLES,
+    *GUEST_ORDER_TABLES,  # QR guest orders (d4f6a8c0e2b3)
     *LEAVE_TABLES,  # staff leave: types, balances, requests (a3f5c7e9b1d4)
     *PAYROLL_TABLES,  # payroll v1: salary structures, payslips (b6a8d0c2e4f7)
     *FACE_TABLES,  # face check-in v1: enrollments, challenges, frames (c7b9e1d3f5a2)

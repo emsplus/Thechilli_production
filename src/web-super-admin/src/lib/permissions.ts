@@ -5,7 +5,7 @@ import type { Permission, Role } from "./api/types";
  * trusts the `permissions` list from /auth/me; this copy exists for the mock backend, tests and as a fallback.
  */
 const ALL: Permission[] = [
-  "staff.read", "staff.manage", "service_clients.manage", "tenants.read", "tenants.write", "tenants.suspend",
+  "staff.read", "staff.manage", "service_clients.manage", "tenants.read", "tenants.write", "tenants.suspend", "tenants.reset_data",
   "onboarding.read", "onboarding.manage", "catalog.read", "catalog.manage", "subscriptions.read", "subscriptions.manage",
   "entitlements.read", "entitlements.override", "invoices.read", "invoices.manage", "payments.read", "payments.manage",
   "tickets.read", "tickets.manage", "support_access.grant", "support_access.use", "support_access.read",
@@ -14,7 +14,7 @@ const ALL: Permission[] = [
   "wallet.read", "wallet.adjust", "billing_settings.manage", // PAYG credit (docs/PAYG_BILLING.md 7.3)
 ];
 // platform_admin can suspend billing and change billing settings but never moves money (PAYG decision D11).
-const ADMIN_EXCLUDED = new Set<Permission>(["staff.manage", "service_clients.manage", "config.write", "support_access.use", "wallet.adjust"]);
+const ADMIN_EXCLUDED = new Set<Permission>(["tenants.reset_data", "staff.manage", "service_clients.manage", "config.write", "support_access.use", "wallet.adjust"]);
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   super_admin: ALL.filter((p) => p !== "support_access.use"),

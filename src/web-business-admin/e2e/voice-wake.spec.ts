@@ -34,7 +34,7 @@ test("on by default with a visible 'Listening' switch: it waits quietly for Hey 
   await context.grantPermissions(["microphone"]);
   await fakeSpeech(page, { handsFreeDefault: true });
   await openMenuPos(page, s);
-  await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Listening");
+  await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Listening$/);
   await expect(handsFree(page)).toHaveAttribute("aria-pressed", "true");
   await expect(status(page)).toHaveText(/Waiting for “Hey Zonov”/);
   await expect(status(page)).toHaveText("Waiting for “Hey Zonov”"); // nothing else: no notes, no "heard" line
@@ -251,19 +251,19 @@ test.describe("safeguards", () => {
 });
 
 test.describe("switch and re-arm", () => {
-  test("the off switch stops listening and is remembered; on again starts it", async ({ page, context, request }) => {
+  test("the off switch stops listening until the next open; on again starts it", async ({ page, context, request }) => {
     await waiting(page, context, request);
     await handsFree(page).click();
     await expect(handsFree(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Off");
+    await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Off$/);
     await expect.poll(() => live(page)).toBe(0);
-    // remembered on this device (the fakeSpeech hook resets it on every load, so the stored value is checked, not a reload)
-    expect(await page.evaluate(() => localStorage.getItem("pos.wakeOff"))).toBe("1");
+    // off lasts until the next app open (memory only, never stored): nothing is written to localStorage
+    expect(await page.evaluate(() => localStorage.getItem("pos.wakeOff"))).toBeNull();
     await page.waitForTimeout(1200);
     expect(await live(page)).toBe(0);
     await handsFree(page).click();
     await expect.poll(() => live(page), { timeout: 5000 }).toBe(1);
-    await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Listening");
+    await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Listening$/);
   });
 
   test("a failing speech service never puts it to sleep: it says Reconnecting, keeps trying, and listens again by itself (owner 2026-11-02)", async ({ page, context, request }) => {
@@ -272,10 +272,10 @@ test.describe("switch and re-arm", () => {
       await expect.poll(() => live(page), { timeout: 15000 }).toBe(1); // a new recogniser every time, never a sleeping state
       await page.evaluate(() => (window as unknown as { __fail: (c: string) => void }).__fail("network"));
     }
-    await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Reconnecting", { timeout: 15000 });
+    await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Reconnecting$/, { timeout: 15000 });
     await expect(status(page)).not.toHaveText(/kept failing/); // no "paused" / given-up state
     await expect.poll(() => live(page), { timeout: 15000 }).toBe(1);
-    await expect(handsFree(page)).toHaveAccessibleName(/Hands-free “Hey Zonov”: (Listening|Reconnecting)/);
+    await expect(handsFree(page)).toHaveAccessibleName(/hands-free “Hey Zonov”: (Listening|Reconnecting)/);
   });
 
   test("permission denied never loops: focus, visible tab and back online do not try again", async ({ page, request }) => {
@@ -284,7 +284,7 @@ test.describe("switch and re-arm", () => {
     await page.addInitScript(() => { Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied", addEventListener() {}, removeEventListener() {} }) } }); });
     await openMenuPos(page, s);
     await expect(status(page)).toHaveText(/Microphone not available/, { timeout: 8000 });
-    await expect(handsFree(page)).toHaveAccessibleName("Hands-free “Hey Zonov”: Mic blocked");
+    await expect(handsFree(page)).toHaveAccessibleName(/^Mic (on|off), hands-free “Hey Zonov”: Mic blocked$/);
     for (const ev of ["focus", "online"]) await page.evaluate((e) => window.dispatchEvent(new Event(e)), ev);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.waitForTimeout(2000);

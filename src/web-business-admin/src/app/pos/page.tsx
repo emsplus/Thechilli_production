@@ -447,6 +447,7 @@ function Counter() {
     sendKot: () => void act.sendKot(active.id),
     finalize: () => void act.finalize(active.id),
     payLines: (lines) => act.payLines(active.id, lines),
+    udhaarDone: () => act.udhaarDone(active.id),
     payExact: (kind) => act.payExact(active.id, kind),
     settleOffline: (m) => void act.settleOffline(active.id, m),
     receipt: () => void act.receipt(active.id),
@@ -517,7 +518,7 @@ function Counter() {
           isSoldOut={isSoldOut} onDishMenu={soldOut.openMenu}
           onRetry={() => void menu.reload()} onOpenNew={() => void openNew()}
           banner={<OfflineBanner online={online} staleSince={menu.staleSince} />}
-          searchAction={role === "kitchen" ? undefined : (
+          searchAction={role === "kitchen" || !feature("voice.order") ? undefined : ( // voice ordering: Super Admin grant + owner switch
             <VoiceOrderButton online={online} disabled={!active || !!busy[active.id]} currentLocked={locked} bills={voiceBills} nextNo={lowestFreeNo(tickets)} items={menu.items} cats={menu.cats} tables={menu.tables}
               customers={menu.customers} aliases={menu.aliases} onLearnt={menu.upsertAlias} currency={currency} ticketKey={active?.id ?? null} claims={claims}
               onApply={voiceApply} onUndoApply={undoVoice} onCommand={runVoiceCommand} commandCheck={voiceCommandCheck} isSoldOut={isSoldOut} tableStatus={tableStatus.byId} onCustomerCreated={menu.upsertCustomer} />

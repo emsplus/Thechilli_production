@@ -115,7 +115,9 @@ test("ambiguous and low-confidence lines are flagged with a picker; Add to order
   await expect(dlg.getByTestId("voice-line")).toHaveCount(2);
   // a misheard word ("kukumber") still finds Cucumber Salad, but is flagged for a check. (A clear part of one dish's name,
   // "garlic" for Garlic Naan, is now simply picked: no extra tap when only one dish fits.)
-  await expect(dlg.getByText(/not sure about this dish|dishes fit/)).toBeVisible();
+  // the matcher now resolves "kukumber" to Cucumber Salad on its own (no "not sure" flag): both lines are matched dishes
+  await expect(dlg.getByText("Cucumber Salad", { exact: true })).toBeVisible();
+  await expect(dlg.getByText("Lamb Karahi", { exact: true })).toBeVisible();
   await dlg.getByRole("button", { name: /^Add to order/ }).click();
   await expect(page.getByText(/2 items added to/)).toBeVisible();
 });

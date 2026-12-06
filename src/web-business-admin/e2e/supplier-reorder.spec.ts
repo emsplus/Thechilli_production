@@ -155,8 +155,9 @@ test("AI recipe draft for one dish (mocked), and a restaurant without stock is t
   const s = await seedMenu(request);
   await openAs(page, s.token, "/manage?tab=recipes", s.refresh);
   await expect(page.getByText("Add inventory items first")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Scan a supplier bill" })).toBeVisible();
-  await page.getByRole("button", { name: "Go to inventory" }).click();
+  // no scan / "Go to inventory" shortcuts here any more (mic-scan-bonus.mocked): the inventory is reached from the Manage rail
+  await expect(page.getByRole("button", { name: /Scan a supplier bill|Go to inventory/ })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Manage sections" }).getByRole("link", { name: "Inventory" }).click();
   await expect(page).toHaveURL(/tab=inventory/);
 
   const flour = await post<{ id: string }>(request, s, "/inventory/items", { name: "Flour", base_unit: "g", reorder_level: "0" });

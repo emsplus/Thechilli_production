@@ -36,7 +36,7 @@ export default function GrowthPage() {
   const res = useResource(() => load(months), `growth-${months}`);
   return (
     <>
-      <PageHeader title="Growth" subtitle="Where new businesses come from, how many go live, and what stays. Platform figures only; amounts exclude GST." />
+      <PageHeader title="Growth stats" subtitle="Where new businesses come from, how many go live, and what stays. Platform figures only; amounts exclude GST." />
       <div className="hq-filters">
         <Select label="Period" value={String(months)} onChange={(e) => setMonths(Number(e.target.value))}>
           <option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option>

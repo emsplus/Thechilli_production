@@ -54,6 +54,6 @@ test("AI page explains clearly when the assistant is unavailable", async ({ page
   await page.getByRole("button", { name: "AI assistant", exact: true }).click();
   await page.getByPlaceholder(/Ask about/).fill("sales yesterday?");
   await page.getByRole("button", { name: "Ask" }).click();
-  await expect(page.locator("p[role=alert]")).toContainText(/not configured|AI provider/); // no GEMINI_API_KEY in e2e
+  await expect(page.locator("p[role=alert]")).toContainText(/not configured|AI provider|not set up yet/); // no GEMINI_API_KEY in e2e
   await expect(page.getByPlaceholder(/Ask about/)).toHaveValue("sales yesterday?"); // question is not lost
 });

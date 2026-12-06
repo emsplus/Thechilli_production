@@ -146,10 +146,10 @@ export function RecipesTab({ goto, onChanged }: { goto: (tab: string) => void; o
       )}
 
       {data && !missing && (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="space-y-4">
+        <div className={`grid items-start gap-4 ${menuId ? "lg:grid-cols-[15rem_minmax(0,1fr)] 2xl:grid-cols-[16rem_minmax(0,1fr)_20rem]" : "lg:grid-cols-[minmax(0,1fr)_22rem]"}`}>
+          <div className={menuId ? "space-y-4 lg:contents" : "space-y-4"}>
             {menuId && (
-              <Card>
+              <Card className="lg:col-start-2 lg:row-start-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => { setMenuId(""); setErr(null); }}>All dishes</Button>
                   {nextMissing(menuId) && <Button size="sm" variant="secondary" onClick={() => chooseMenu(nextMissing(menuId)!.id)}>Next dish without a recipe ({data.menu.filter((m) => !hasRecipe(m.id) && m.id !== menuId).length} left) <ArrowRight aria-hidden /></Button>}
@@ -166,27 +166,29 @@ export function RecipesTab({ goto, onChanged }: { goto: (tab: string) => void; o
             {!menuId && <RecipeAiPanel menu={data.menu} hasRecipe={hasRecipe} inv={data.inv} drafts={drafts} putDraft={putDraft} patchDraft={patchDraft} removeDrafts={removeDrafts} onOpen={chooseMenu}
               onSaved={async () => { await reload(); onChanged?.(); }} />}
 
-            {!menuId && (
-              <Card padded={false}>
+            {(
+              <Card padded={false} className={menuId ? "hidden lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:block lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:overflow-y-auto" : undefined} data-testid="recipe-dish-list">
                 <div className="border-b border-border px-4 py-3 sm:px-5">
                   <h3 className="font-display text-base font-semibold">Your dishes</h3>
-                  <p className="text-sm text-fg-muted">{withoutRecipe > 0 ? `${withoutRecipe} of ${data.menu.length} have no recipe, so selling them does not use up stock.` : "Every dish has a recipe."}</p>
+                  {!menuId && <p className="text-sm text-fg-muted">{withoutRecipe > 0 ? `${withoutRecipe} of ${data.menu.length} have no recipe, so selling them does not use up stock.` : "Every dish has a recipe."}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
                   <InlineInput aria-label="Search dishes" placeholder="Search dishes" leading={<Search />} value={q} onChange={(e) => setQ(e.target.value)} wrapperClassName="min-w-0 flex-1 basis-48" />
                   {withoutRecipe > 0 && <Button size="sm" variant={onlyMissing ? "primary" : "secondary"} aria-pressed={onlyMissing} onClick={() => setOnlyMissing((v) => !v)}>No recipe ({withoutRecipe})</Button>}
-                  {withoutRecipe > 0 && <Button size="sm" variant="secondary" onClick={() => chooseMenu(nextMissing()!.id)}>Start with the first <ArrowRight aria-hidden /></Button>}
+                  {withoutRecipe > 0 && !menuId && <Button size="sm" variant="secondary" onClick={() => chooseMenu(nextMissing()!.id)}>Start with the first <ArrowRight aria-hidden /></Button>}
                 </div>
                 <ul className="divide-y divide-border">
                   {[...data.menu].filter((m) => (!onlyMissing || !hasRecipe(m.id)) && m.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => Number(data.recipes.some((r) => r.menu_item_id === a.id)) - Number(data.recipes.some((r) => r.menu_item_id === b.id))).map((m) => {
                     const rec = data.recipes.find((r) => r.menu_item_id === m.id);
                     return (
-                      <li key={m.id} className={rec ? undefined : "bg-warning-soft/40"}>
-                        <button onClick={() => chooseMenu(m.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/60 focus-visible:bg-surface-2/60 sm:px-5">
+                      <li key={m.id} className={m.id === menuId ? "bg-primary-soft" : rec ? undefined : "bg-warning-soft/40"}>
+                        <button onClick={() => chooseMenu(m.id)} aria-current={m.id === menuId ? "true" : undefined} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/60 focus-visible:bg-surface-2/60 sm:px-5">
                           <span className="flex min-w-0 items-center gap-3"><FoodImage src={mediaUrl(m.thumb_url)} name={m.name} variant="thumb" className="size-10 shrink-0 rounded-lg" /><span className="truncate font-medium text-fg">{m.name}</span></span>
-                          <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          <span className={menuId ? "flex shrink-0 items-center gap-1.5" : "flex shrink-0 flex-wrap items-center justify-end gap-1.5"}>
+                            {menuId ? (drafts[m.id] ? <Badge tone="info">{<Sparkles />}Draft</Badge> : rec ? <Badge tone="primary">v{rec.version}</Badge> : <Badge tone="warning">No recipe</Badge>) : <>
                             {drafts[m.id] && <Badge tone="info">{<Sparkles />}AI draft</Badge>}
                             {rec ? <Badge tone="primary">{<History />}v{rec.version} · {rec.ingredients.length} ingredient{rec.ingredients.length === 1 ? "" : "s"}</Badge> : !drafts[m.id] && <span className="inline-flex h-8 items-center gap-1 rounded-full bg-primary px-3 text-sm font-semibold text-primary-fg shadow-xs"><Plus aria-hidden className="size-4" />Add recipe</span>}
+                            </>}
                           </span>
                         </button>
                       </li>
@@ -197,7 +199,7 @@ export function RecipesTab({ goto, onChanged }: { goto: (tab: string) => void; o
             )}
 
             {menuId && (
-              <Card>
+              <Card className="lg:col-start-2 lg:row-start-2">
                 <CardHeader title={menuItem?.name ?? "Ingredients"} description="Quantities for ONE portion."
                   action={current ? <Button size="sm" variant="secondary" iconStart={<History />} onClick={() => setHistory(true)}>Version {current.version} · History</Button> : <Badge tone="warning">{<AlertTriangle />}No recipe yet</Badge>} />
                 {!current && !draft && <div className="mb-4"><Notice tone="info">Until you save a recipe, selling this dish will not deduct any stock.</Notice></div>}
@@ -250,7 +252,7 @@ export function RecipesTab({ goto, onChanged }: { goto: (tab: string) => void; o
           </div>
 
           {menuId && (
-            <div className="space-y-4 lg:sticky lg:top-[calc(var(--topbar-h)+1rem)]">
+            <div className="space-y-4 lg:col-start-2 lg:row-start-3 2xl:col-start-3 2xl:row-span-3 2xl:row-start-1 2xl:sticky 2xl:top-[calc(var(--topbar-h)+1rem)]">
               <Card>
                 <CardHeader title="1 sold uses" description={menuItem ? `Every ${menuItem.name} sold takes this from stock.` : undefined} />
                 {usage.length === 0 ? <p className="text-sm text-fg-muted">Add ingredients with quantities to see the summary.</p> : (

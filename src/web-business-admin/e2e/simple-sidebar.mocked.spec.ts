@@ -143,11 +143,11 @@ test.describe("1280: owner", () => {
 
 test.describe("1280: other roles (the role matrix)", () => {
   for (const role of ["manager"] as const) {
-    test(`${role}: the same five and the same Manage entries as the owner`, async ({ page }) => {
+    test(`${role}: the same five, and the owner's Manage entries except the owner-only ones`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 900 }); await mock(page, meOf(role)); await start(page);
       await page.goto("/manage");
       await expect(sideLinks(page)).toHaveText(["Chilli Agent", "Orders", "Kitchen", "Inventory", "Manage"]);
-      await expect(rail(page).getByRole("link")).toHaveCount(18);
+      await expect(rail(page).getByRole("link")).toHaveCount(15); // owner 18 minus the owner-only Features, Online payments and Reconciliation (nav-model.ts)
     });
   }
 

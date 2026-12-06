@@ -286,9 +286,10 @@ for (const c of COMBOS) {
           if (width === 1280) {
             // Manage opens the first screen they may use, with the Manage navigation holding only their entries
             await sidebar(page).getByRole("link", { name: "Manage", exact: true }).click();
-            await expect(page).toHaveURL(/\/customers/);
+            // Udhaar / Khata needs payments.record: a waiter does not have it, so their first screen is Customers.
+            await expect(page).toHaveURL(role === "waiter" ? /\/customers/ : /\/khata/);
             const rail = manageNav(page);
-            await expect(rail.getByRole("link")).toHaveText(role === "cashier" ? ["Customers", "Cash drawer"] : ["Customers"]);
+            await expect(rail.getByRole("link")).toHaveText(role === "cashier" ? ["Udhaar / Khata", "Customers", "Cash drawer"] : role === "waiter" ? ["Customers"] : ["Udhaar / Khata", "Customers"]);
             await expect(sidebar(page).getByRole("link", { name: "Manage", exact: true })).toHaveAttribute("aria-current", "page");
           }
           await page.context().close();

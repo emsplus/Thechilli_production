@@ -33,6 +33,9 @@ export function createApi(http: HttpClient) {
     tenants: {
       list: (q: ListParams & { status?: string; q?: string } = {}) => http.get<T.Page<T.Tenant>>("/tenants", { limit: 50, ...q } as Query),
       get: (ref: string) => http.get<T.TenantDetail>(`/tenants/${enc(ref)}`),
+      sales: (ref: string, q: { start?: string; end?: string } = {}) => http.get<T.TenantSales>(`/tenants/${enc(ref)}/sales`, q as Query),
+      orders: (ref: string, q: { start?: string; end?: string } = {}) => http.get<T.TenantOrders>(`/tenants/${enc(ref)}/orders`, q as Query),
+      deleteOrders: (ref: string, b: { order_ids: string[]; confirm_name: string; reason: string }) => http.post<T.TenantDeleteOut>(`/tenants/${enc(ref)}/orders/delete`, b),
       suspend: (ref: string, reason: string) => http.post<T.TenantDetail>(`/tenants/${enc(ref)}/suspend`, { reason }),
       reactivate: (ref: string, reason: string) => http.post<T.TenantDetail>(`/tenants/${enc(ref)}/reactivate`, { reason }),
       close: (ref: string, reason: string) => http.post<T.TenantDetail>(`/tenants/${enc(ref)}/close`, { reason }),
@@ -43,11 +46,19 @@ export function createApi(http: HttpClient) {
     },
     onboarding: {
       list: (q: ListParams & { status?: string; source?: string } = {}) => http.get<T.Page<T.OnboardingApplication>>("/onboarding/applications", { limit: 50, ...q } as Query),
+      draft: (prompt: string) => http.post<{ application: Record<string, unknown>; missing: string[]; warnings: string[] }>("/onboarding/ai-draft", { prompt }),
+      create: (b: Record<string, unknown>) => http.post<T.OnboardingApplication>("/onboarding/applications", b),
       get: (id: string) => http.get<T.OnboardingDetail>(`/onboarding/applications/${enc(id)}`),
       review: (id: string, note?: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/review`, { note }),
       approve: (id: string, note?: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/approve`, { note }),
       reject: (id: string, reason: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/reject`, { reason }),
       provision: (id: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/provision`),
+      /** Staff retry of a failed provisioning right now, ignoring the backoff and attempt budget (provision_state failed). */
+      retryProvisioning: (id: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/provisioning/retry`),
+      /** Fresh set-password link (old one voided by pos-service). Only while provision_state is owner_invited. */
+      resendInvite: (id: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/provisioning/resend-invite`),
+      /** Asks pos-service whether the owner has set a password yet (owner_invited -> live). */
+      refreshProvisioning: (id: string) => http.post<T.OnboardingApplication>(`/onboarding/applications/${enc(id)}/provisioning/refresh`),
     },
     catalog: {
       features: () => http.get<T.Items<T.Feature>>("/features"),

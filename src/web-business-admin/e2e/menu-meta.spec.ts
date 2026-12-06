@@ -107,7 +107,7 @@ for (const size of [{ w: 1280, h: 800 }, { w: 360, h: 740 }]) {
       if (size.w < 768) { await page.keyboard.press("Escape"); await expect(page.getByRole("dialog", { name: "Current order" })).toBeHidden(); }
 
       // Veg only: off by default, 44px, filters to veg dishes (egg and unmarked are not veg), remembered after a reload
-      const chip = page.getByRole("button", { name: "Veg only" });
+      const chip = page.getByRole("button", { name: "Veg only", exact: true });
       await expect(chip).toHaveAttribute("aria-pressed", "false");
       const box = (await chip.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -124,9 +124,9 @@ for (const size of [{ w: 1280, h: 800 }, { w: 360, h: 740 }]) {
         expect(await axe(page, undefined, ["[data-testid=totals]", "[role=tablist][aria-label='Open orders']"]), `axe /pos @${size.w} ${scheme}`).toEqual([]);
       }
       await page.reload();
-      await expect(page.getByRole("button", { name: "Veg only" })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: "Veg only", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(card("Chicken Tikka")).toHaveCount(0);
-      await page.getByRole("button", { name: "Veg only" }).click();
+      await page.getByRole("button", { name: "Veg only", exact: true }).click();
       await expect(card("Chicken Tikka")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     });
@@ -137,7 +137,7 @@ test("no chip when nothing on the menu is marked", async ({ page, request }) => 
   const s = await seedIn(request);
   await openAs(page, s.token, "/pos", s.refresh);
   await expect(page.getByTestId("menu-grid").getByRole("button", { name: /^Paneer Tikka, ₹250\.00/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Veg only" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Veg only", exact: true })).toHaveCount(0);
 });
 
 test("manage menu list @360 and @1280, light only: axe clean with marks and descriptions", async ({ page, request }) => {

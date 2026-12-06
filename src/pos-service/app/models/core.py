@@ -162,6 +162,9 @@ class Restaurant(Base, TimestampMixin):
     # KOT-only kitchen screen: nobody is there to click, so a ticket leaves the live list by itself this many minutes after it
     # arrived (and at end of day) and moves to "Earlier tickets" (nothing is deleted). Setting "Show tickets for N minutes", 5..120, default 20.
     kitchen_display_minutes: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
+    # Nobody in the kitchen to tap Done: a ticket finishes by itself this many minutes after it arrived (0 = off, the default; max 180).
+    # KOT-only: marked Done; Track: marked Ready. Applied lazily whenever tickets are read (kitchen.auto_finish).
+    kitchen_auto_done_minutes: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
 
     @property
     def tax_number_label(self) -> str:
@@ -1038,6 +1041,8 @@ class Customer(Base, TimestampMixin):
     # India GST (B2B): the buyer's GSTIN and 2-digit state code (place of supply). Both optional.
     gstin: Mapped[str | None] = mapped_column(String(15))
     state_code: Mapped[str | None] = mapped_column(String(2))
+    # Added by hand to Udhaar / Khata: listed there even with nothing owed (a customer with dues is always listed).
+    khata_listed: Mapped[bool] = mapped_column(Boolean, server_default=text_("false"))
 
 
 class ConsentRecord(Base):

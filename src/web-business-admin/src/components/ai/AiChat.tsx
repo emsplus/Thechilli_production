@@ -2,12 +2,15 @@
 
 import { Badge, Button, IconButton, Sheet, Skeleton } from "@chilli/ui";
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, AlertTriangle, BarChart3, History, Lightbulb, Lock, MessageSquarePlus, SendHorizontal, Sparkles, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, BarChart3, History, Lightbulb, Lock, MessageSquarePlus, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { EmptyState } from "@/components/ui";
 import { ChatAssistantIllustration } from "@/components/illustrations";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { LiveListener, liveSpeechUsable } from "@/lib/liveSpeech";
+import { useLocale } from "@/lib/i18n";
+import { canSpeak, speak, stopSpeaking } from "@/lib/speakAnswer";
 import { relativeTime } from "@/lib/datetime";
 import type { ChatReply, ConversationDetail, ConversationSummary } from "@/lib/types";
 import { useLoader } from "@/lib/useLoader";
@@ -66,6 +69,15 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
   const [histOpen, setHistOpen] = useState(false);
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [now, setNow] = useState(0);
+  const { locale } = useLocale();
+  const lang = locale === "hi" ? "hi-IN" : "en-IN";
+  // Voice: tap the mic and ask; the answer is also read aloud (a question typed by hand is answered in text only, unless "Read answers aloud" is on).
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [readAloud, setReadAloud] = useState(false);
+  const listener = useRef<LiveListener | null>(null);
+  const quiet = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const byVoice = useRef(false);
   const end = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -81,6 +93,26 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
   }
   function fresh() { setCid(undefined); setMsgs([]); setError(null); setHistOpen(false); field.current?.focus(); }
 
+  const say = (t: string) => { if (speak(t, lang)) { setSpeaking(true); const iv = setInterval(() => { if (!window.speechSynthesis.speaking) { setSpeaking(false); clearInterval(iv); } }, 400); } };
+  function stopMic() { if (quiet.current) clearTimeout(quiet.current); listener.current?.stop(); }
+  function toggleMic() {
+    if (listening) { stopMic(); return; }
+    stopSpeaking(); setSpeaking(false); setError(null);
+    const l = new LiveListener({
+      lang, onFail: () => { setListening(false); setError("The microphone is not available here. Type your question instead."); },
+      onUpdate: (u) => {
+        setText([u.finalText, u.interim].filter(Boolean).join(" "));
+        if (quiet.current) clearTimeout(quiet.current);
+        if (u.finalText) quiet.current = setTimeout(() => l.stop(), 1600); // a pause after the question sends it
+      },
+      onEnd: (u) => { setListening(false); const q = [u.finalText, u.interim].filter(Boolean).join(" ").trim(); if (q) { byVoice.current = true; void send(q); } },
+    });
+    listener.current = l;
+    if (l.start()) setListening(true); else setError("Voice is not supported in this browser. Type your question instead.");
+  }
+  useEffect(() => () => { listener.current?.abort(); stopSpeaking(); }, []);
+  useEffect(() => { if (!active) { listener.current?.abort(); setListening(false); stopSpeaking(); setSpeaking(false); } }, [active]);
+
   async function send(message: string) {
     if (!message.trim() || busy) return;
     setBusy(true); setError(null); setIdeasOpen(false);
@@ -90,8 +122,11 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
       const r: ChatReply = await api.chat(message, cid);
       setCid(r.conversation_id);
       setMsgs((m) => [...m, { role: "model", content: r.answer, tool_calls: r.tools_used, attachments: r.attachments ?? [], proposals: r.proposals ?? [], created_at: new Date().toISOString() }]);
+      if (byVoice.current || readAloud) say(r.answer);
+      byVoice.current = false;
       void reload();
     } catch (e) {
+      byVoice.current = false;
       setMsgs((m) => m.slice(0, -1));
       setText(message);
       setError(!navigator.onLine || (e instanceof ApiError && e.status === 0) ? "The assistant needs an internet connection." : e instanceof ApiError ? e.message : "Something went wrong");
@@ -163,8 +198,17 @@ export function AiChat({ onClose, active }: { onClose: () => void; active: boole
               <textarea ref={field} rows={1} aria-label="Your question" placeholder="Ask about sales, stock, purchases or profit" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }}
                 className="max-h-40 min-h-11 flex-1 resize-none rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-base text-fg placeholder:text-fg-subtle focus:border-ring focus:outline-none focus:ring-3 focus:ring-ring/25 sm:text-sm" />
+              {liveSpeechUsable() && <IconButton label={listening ? "Stop listening and ask" : "Ask by voice"} icon={listening ? <Square /> : <Mic />} aria-pressed={listening} onClick={toggleMic} disabled={busy}
+                className={cn("size-11 shrink-0", listening && "bg-danger-soft text-danger-fg")} />}
               <Button variant="primary" type="submit" size="lg" className="h-11" disabled={busy || !text.trim()}>Ask<SendHorizontal /></Button>
             </div>
+            {listening && <p role="status" className="mt-2 text-xs font-semibold text-danger-fg">Listening… ask your question, then pause.</p>}
+            {canSpeak() && (
+              <div className="mt-2 flex items-center gap-3 text-xs text-fg-muted">
+                <label className="inline-flex min-h-8 items-center gap-1.5"><input type="checkbox" checked={readAloud} onChange={(e) => setReadAloud(e.target.checked)} />Read answers aloud</label>
+                {speaking && <button type="button" onClick={() => { stopSpeaking(); setSpeaking(false); }} className="inline-flex min-h-8 items-center gap-1 font-semibold text-primary"><Volume2 className="size-3.5" aria-hidden />Stop speaking</button>}
+              </div>
+            )}
             <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle"><Lock className="size-3.5 shrink-0" aria-hidden />Answers come only from your own data. The assistant can prepare stock, recipe and menu changes, but nothing is saved until you press Confirm. Enter to send, Shift+Enter for a new line.</p>
           </form>
       <Sheet side="right" open={histOpen} onOpenChange={setHistOpen} title="Past chats">

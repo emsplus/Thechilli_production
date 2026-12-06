@@ -399,6 +399,7 @@ class RestaurantOut(ORM):
     slip_width_mm: int = 80  # fallback paper width (58 / 80) used when the outlet has no printer
     slip_width_effective_mm: int | None = None  # the width actually used: from the outlet's printer columns, else slip_width_mm
     require_kot_before_bill: bool = True  # dine-in bills need every item sent to the kitchen first (docs/ORDER_RULES.md)
+    kitchen_auto_done_minutes: int = 15  # default 15; 0 = off: cooking is marked done by itself this many minutes after the ticket arrived (nobody taps Done)
     kitchen_display_minutes: int = 20  # KOT-only kitchen screen: a ticket stays in the live list this long, then moves to "Earlier tickets" (5-120)
     kitchen_status_mode: KitchenStatusMode = "kot_only"  # docs/KOT_ONLY_KITCHEN.md: kot_only (kitchen taps Done) | track (preparing / ready / served)
     entitlement_warning: str | None = None  # past_due / entitlements_stale / suspended (warn mode); null = nothing to show
@@ -459,6 +460,8 @@ class RestaurantIn(BaseModel):
     kitchen_status_mode: KitchenStatusMode | None = None
     # KOT-only kitchen screen: "Show tickets for N minutes" (5..120, default 20). Omitted = unchanged.
     kitchen_display_minutes: int | None = Field(default=None, ge=5, le=120)
+    # "Cooking done by itself after N minutes" (0 = off, max 180). Omitted = unchanged.
+    kitchen_auto_done_minutes: int | None = Field(default=None, ge=0, le=180)
 
     @field_validator("phone")
     @classmethod

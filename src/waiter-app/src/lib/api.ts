@@ -35,6 +35,11 @@ export function deviceHeaders(): Record<string, string> {
   if (id !== "unknown") h["X-Device-Id"] = id;
   return h;
 }
+export interface TableRequestDto { id: string; kind: string; label: string; note: string | null; table: string | null; created_at: string }
+export interface GuestOrderDto {
+  id: string; status: "pending" | "auto"; table: string | null; guest_name: string | null; guest_phone: string | null; note: string | null;
+  created_at: string; items: { name: string; quantity: number }[];
+}
 export interface CustomerDto { id: string; name: string | null; phone: string | null }
 /** Dish photos come back as server paths ("/media/..."): resolve them against the API origin. */
 export const mediaUrl = (path: string | null | undefined): string | null => {
@@ -372,6 +377,13 @@ export const api = {
     if (!res.ok) throw await failure(res);
     return (await res.json()) as never;
   },
+  /** QR guest orders (pos-service docs/TABLE_QR_ORDERING.md): waiting for staff (`pending`) or already in the kitchen and not yet marked seen (`auto`). Empty on an older server. */
+  guestOrders: async (): Promise<GuestOrderDto[]> => (await optional<GuestOrderDto[]>("/table-qr/guest-orders")) ?? [],
+  acceptGuestOrder: (id: string) => post<{ order_id: string }>(`/table-qr/guest-orders/${id}/accept`, {}),
+  rejectGuestOrder: (id: string) => post<{ id: string }>(`/table-qr/guest-orders/${id}/reject`, {}),
+  tableRequests: async (): Promise<TableRequestDto[]> => (await optional<TableRequestDto[]>("/table-qr/requests")) ?? [],
+  tableRequestDone: (id: string) => post<{ id: string }>(`/table-qr/requests/${id}/done`, {}),
+  guestOrdersSeen: (ids?: string[]) => post<{ marked: number }>("/table-qr/guest-orders/read", { ids: ids ?? null }),
   /** POST /orders/{id}/request-bill: flags an order for the cashier. Online only; throws ApiError (409 order_billed when the bill already exists). */
   requestBill: (id: string) => post<ServerOrder>(`/orders/${id}/request-bill`, {}),
   /** POST /orders/{id}/remind-payment: "Remind the counter" for a BILLED, unpaid order. Online only (nothing is queued). 200 {already_sent} (idempotent per order per minute);

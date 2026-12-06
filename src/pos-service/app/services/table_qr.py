@@ -42,6 +42,9 @@ from app.models.core import (
     Role,
     User,
 )
+from app.models.core import Kot
+from app.models.guest_order import GuestOrder
+from app.models.guest_request import GuestRequest
 from app.models.table_qr import (
     REVIEW_COMMENT_MAX,
     TableQrLink,
@@ -49,7 +52,7 @@ from app.models.table_qr import (
     TableReview,
 )
 from app.schemas.common import OrderIn, OrderLineIn
-from app.services import abuse, business_type, entitlements, order_rules
+from app.services import abuse, business_type, entitlements, order_rules, outlets
 from app.services import orders as orders_svc
 from app.services.order_rules import is_sold_out
 from app.services.receipt_links import TokenBucket
@@ -333,7 +336,8 @@ def _system_user(db: Session, rid: uuid.UUID) -> User:
 def _guest_principal(db: Session, ctx: Ctx) -> Principal:
     u = _system_user(db, ctx.restaurant.id)
     # Minimal, explicit permissions (not the waiter role's full set): only what placing and sending an order needs.
-    return Principal(user_id=u.id, restaurant_id=ctx.restaurant.id, role=Role.waiter, outlet_id=ctx.table.outlet_id,
+    return Principal(user_id=u.id, restaurant_id=ctx.restaurant.id, role=Role.waiter,
+                     outlet_id=(ctx.table.outlet_id if ctx.table is not None else outlets.default_outlet(db, ctx.restaurant.id).id),
                      outlet_ids=None, permissions=frozenset({P.ORDERS_CREATE, P.KOT_SEND}))
 
 
@@ -362,40 +366,247 @@ def throttle_order(ip: str, qr_key: str) -> None:
                       headers=e.headers) from None
 
 
-def submit_order(db: Session, ctx: Ctx, ip: str, *, guest_name: str | None, guest_phone: str | None,
-                 lines: list[OrderLineIn], note: str | None) -> dict:
-    """Places the order AND sends it to the kitchen in one guest action (docs/TABLE_QR_ORDERING.md): there is no
-    separate "send to kitchen" step here, unlike the staff apps -- a customer has no KOT button, and holding items
-    back on a table nobody is watching defeats the point. Payment stays at the counter; nothing here touches billing.
-
-    A second scan at the same table (more food, later in the meal) adds to whatever order is already open there --
-    exactly like a waiter sending a second round -- rather than being refused as a conflicting second order."""
-    if ctx.table is None or not ctx.cfg.ordering_enabled:
-        raise inactive()
-    throttle_order(ip, ctx.qr_key)
-    name = clean_name(guest_name)
-    phone = clean_guest_phone(guest_phone)
-    p = _guest_principal(db, ctx)
-    customer_id = _find_or_create_customer(db, ctx.restaurant.id, name, phone)
-    order_note = clean_text(note, 300)
-    if not customer_id and name:  # no phone given: the name still reaches staff, just not the CRM
-        order_note = (f"Guest: {name}" + (f" -- {order_note}" if order_note else "")) if name else order_note
-    # create_order() itself takes the table's row lock and atomically checks for an existing open order
-    # (order_rules.refuse_second_order) -- always attempting it first, and only falling back to add_lines on the
-    # 409 it raises, means the "is there already an order here" decision is made under that one lock. An unlocked
-    # pre-check here (the previous shape of this function) could read "no order yet" for two near-simultaneous first
-    # scans at an empty table, and the second to actually commit would then be wrongly refused as a conflicting
-    # second order instead of being merged.
-    data = OrderIn(client_uuid=uuid.uuid4(), order_type="indoor", table_id=ctx.table.id, customer_id=customer_id,
-                   note=order_note, lines=lines)
+def _place(db: Session, p: Principal, table: DiningTable | None, customer_id, order_note: str | None, lines: list[OrderLineIn]):
+    """Places the guest's order and sends it to the kitchen. A table QR adds to the table's open order (a second round);
+    the restaurant-wide QR places one takeaway order per scan."""
+    if table is None:
+        note = "QR takeaway" + (f" -- {order_note}" if order_note else "")
+        order = orders_svc.create_order(db, p, OrderIn(client_uuid=uuid.uuid4(), order_type="takeaway", customer_id=customer_id, note=note, lines=lines))
+        orders_svc.send_kot(db, p, order.id)
+        return order
+    data = OrderIn(client_uuid=uuid.uuid4(), order_type="indoor", table_id=table.id, customer_id=customer_id, note=order_note, lines=lines)
     try:
+        # create_order() takes the table's row lock and checks for an open order atomically; only on its 409 do we add to that order.
         order = orders_svc.create_order(db, p, data)
     except order_rules.RuleError as e:
         if e.code != "table_has_open_order":
             raise
         order = orders_svc.add_lines(db, p, uuid.UUID(e.details["existing_order_id"]), uuid.uuid4(), lines)
     orders_svc.send_kot(db, p, order.id)
-    return {"ok": True, "table": ctx.table.label, "items": len(lines)}
+    return order
+
+
+def submit_order(db: Session, ctx: Ctx, ip: str, *, guest_name: str | None, guest_phone: str | None,
+                 lines: list[OrderLineIn], note: str | None) -> dict:
+    """A guest's order (docs/TABLE_QR_ORDERING.md). Switch `confirm_by_staff` ON: kept as a pending request for staff (nothing goes
+    to the kitchen yet). OFF: placed AND sent to the kitchen in one step, and a row with status `auto` lets the bell tell staff.
+    Payment stays at the counter either way; nothing here touches billing."""
+    if not ctx.cfg.ordering_enabled:
+        raise inactive()
+    throttle_order(ip, ctx.qr_key)
+    name = clean_name(guest_name)
+    phone = clean_guest_phone(guest_phone)
+    if ctx.table is None and not (name or phone):
+        # The restaurant-wide QR has no table to find the guest by: a takeaway order needs a name or a phone number.
+        raise QrError(422, "guest_contact_required", "Enter your name or mobile number so the restaurant can call you when the order is ready.")
+    order_note = clean_text(note, 300)
+    outlet_id = ctx.table.outlet_id if ctx.table is not None else outlets.default_outlet(db, ctx.restaurant.id).id
+    raw = [l.model_dump(mode="json", exclude={"expected_unit_price"}) for l in lines]
+    if ctx.cfg.confirm_by_staff:
+        g = GuestOrder(restaurant_id=ctx.restaurant.id, outlet_id=outlet_id, table_id=ctx.table.id if ctx.table is not None else None,
+                       guest_name=name, guest_phone=phone, note=order_note, lines=raw, status="pending")
+        db.add(g)
+        db.commit()
+        return {"ok": True, "id": str(g.id), "pending": True, "table": ctx.table.label if ctx.table is not None else None, "items": len(lines)}
+    p = _guest_principal(db, ctx)
+    customer_id = _find_or_create_customer(db, ctx.restaurant.id, name, phone)
+    if not customer_id and name:  # no phone given: the name still reaches staff, just not the CRM
+        order_note = f"Guest: {name}" + (f" -- {order_note}" if order_note else "")
+    order = _place(db, p, ctx.table, customer_id, order_note, lines)
+    g = GuestOrder(restaurant_id=ctx.restaurant.id, outlet_id=outlet_id, table_id=ctx.table.id if ctx.table is not None else None,
+                   guest_name=name, guest_phone=phone, note=order_note, lines=raw, status="auto", order_id=order.id)
+    db.add(g)
+    db.commit()
+    return {"ok": True, "id": str(g.id), "pending": False, "table": ctx.table.label if ctx.table is not None else None, "items": len(lines)}
+
+
+# ------------------------------------------------------------------------------------------------ staff: guest orders
+def _item_names(db: Session, ids: set) -> dict:
+    return {i.id: i.name for i in db.scalars(select(MenuItem).where(MenuItem.id.in_(ids)))} if ids else {}
+
+
+def list_guest_orders(db: Session, p: Principal) -> list[dict]:
+    """What the bell shows: orders waiting for staff (`pending`) and QR orders that went straight to the kitchen and nobody opened yet."""
+    q = select(GuestOrder).where(GuestOrder.restaurant_id == p.restaurant_id,
+                                 or_(GuestOrder.status == "pending", and_(GuestOrder.status == "auto", GuestOrder.seen.is_(False))))
+    allowed = list(p.outlet_ids) if getattr(p, "outlet_ids", None) is not None else None
+    if allowed is not None:
+        q = q.where(or_(GuestOrder.outlet_id.is_(None), GuestOrder.outlet_id.in_(allowed)))
+    rows = list(db.scalars(q.order_by(GuestOrder.created_at.desc()).limit(100)))
+    names = _item_names(db, {uuid.UUID(str(l["item_id"])) for r in rows for l in r.lines})
+    labels = {t.id: t.label for t in db.scalars(select(DiningTable).where(DiningTable.id.in_({r.table_id for r in rows if r.table_id})))} if rows else {}
+    return [{"id": str(r.id), "status": r.status, "table": labels.get(r.table_id) if r.table_id else None, "guest_name": r.guest_name,
+             "guest_phone": r.guest_phone, "note": r.note, "created_at": r.created_at,
+             "items": [{"name": names.get(uuid.UUID(str(l["item_id"])), "Item"), "quantity": l["quantity"]} for l in r.lines]} for r in rows]
+
+
+def _typical_prep_minutes(db: Session, rid: uuid.UUID) -> int | None:
+    """How long this kitchen usually takes (median of its last finished tickets, 3 to 90 min), or None when there is no history: the
+    guest page shows the figure as "usually about N min" and never invents one."""
+    rows = db.execute(select(Kot.created_at, Kot.done_at).where(Kot.restaurant_id == rid, Kot.done_at.is_not(None))
+                      .order_by(Kot.created_at.desc()).limit(30)).all()
+    mins = sorted((d - c).total_seconds() / 60 for c, d in rows if d and c)
+    mins = [m for m in mins if 0.5 <= m <= 180]
+    if len(mins) < 5:
+        return None
+    return int(min(90, max(3, round(mins[len(mins) // 2]))))
+
+
+def guest_status(db: Session, ctx: Ctx, gid: uuid.UUID) -> dict:
+    """What the guest's phone polls: waiting / accepted / rejected, who took it, how far the kitchen is (sent, preparing, ready), and
+    once the restaurant makes the bill, the bill itself (items, total, paid, still to pay) with stage `billed` / `paid`. The id is the
+    unguessable handle returned when the order was placed; it only answers for the QR's own restaurant (and table, for a table QR)."""
+    g = db.get(GuestOrder, gid)
+    if g is None or g.restaurant_id != ctx.restaurant.id or (ctx.table is not None and g.table_id != ctx.table.id):
+        raise QrError(404, "not_found", "We could not find this order.")
+    names = _item_names(db, {uuid.UUID(str(l["item_id"])) for l in g.lines})
+    out: dict = {"reason": g.reason if g.status == "rejected" else None, "table": ctx.table.label if ctx.table is not None else None,
+                 "placed_at": g.created_at, "items": [{"name": names.get(uuid.UUID(str(l["item_id"])), "Item"), "quantity": l["quantity"]} for l in g.lines],
+                 "handled_by": None, "bill": None, "server_now": datetime.now(UTC), "accepted_at": None, "cooking_at": None, "ready_at": None,
+                 "eta_minutes": None}
+    if g.status == "pending":
+        out["stage"] = "waiting"
+        return out
+    if g.status == "rejected":
+        out["stage"] = "rejected"
+        return out
+    if g.decided_by:
+        u = db.get(User, g.decided_by)
+        out["handled_by"] = (u.full_name or None) if u else None
+    from app.services import kitchen  # noqa: PLC0415
+    kitchen.auto_finish(db, g.restaurant_id)
+    k = db.scalar(select(Kot).where(Kot.order_id == g.order_id).order_by(Kot.number.desc()).limit(1)) if g.order_id else None
+    ks = k.status.value if k is not None else "pending"
+    auto_min = db.scalar(select(Restaurant.kitchen_auto_done_minutes).where(Restaurant.id == g.restaurant_id)) or 0
+    if k is not None and ks == "pending" and k.done_at is None:  # nobody taps "preparing" in a KOT-only kitchen: an accepted ticket is cooking
+        ks = "preparing"
+        out["cooking_at"] = k.created_at
+    out["accepted_at"] = g.decided_at or g.created_at
+    if k is not None:
+        if ks in ("preparing", "ready", "served"):
+            out["cooking_at"] = (k.created_at if k.status.value == "pending" else k.updated_at) if ks == "preparing" else (k.updated_at if k.done_at is None else k.created_at)
+        if ks in ("ready", "served"):
+            out["ready_at"] = k.done_at or k.updated_at
+    out["eta_minutes"] = auto_min or _typical_prep_minutes(db, g.restaurant_id)
+    out["stage"] = {"preparing": "preparing", "ready": "ready", "served": "ready", "cancelled": "cancelled"}.get(ks, "kitchen")
+    from app.models.core import Bill, BillLine  # noqa: PLC0415 (kept local: only the status poll needs them)
+    from app.services import billing  # noqa: PLC0415
+    bill = db.scalar(select(Bill).where(Bill.order_id == g.order_id, Bill.status == "active")) if g.order_id else None
+    if bill is not None:
+        paid = billing.paid_total(bill)
+        lines = db.scalars(select(BillLine).where(BillLine.bill_id == bill.id).order_by(BillLine.position))
+        due = max(Decimal("0"), bill.total - paid)
+        out["bill"] = {"invoice": bill.invoice_number, "subtotal": bill.subtotal, "total": bill.total, "paid": paid, "due": due,
+                       "lines": [{"name": l.description, "quantity": l.quantity, "amount": l.line_total} for l in lines]}
+        out["stage"] = "paid" if due <= 0 else "billed"
+    return out
+
+
+def _pending(db: Session, p: Principal, gid: uuid.UUID) -> GuestOrder:
+    g = db.get(GuestOrder, gid, with_for_update=True)
+    if g is None or g.restaurant_id != p.restaurant_id:
+        raise HTTPException(404, "Guest order not found")
+    if g.status != "pending":
+        raise HTTPException(409, "Someone already handled this guest order.")
+    return g
+
+
+def accept_guest_order(db: Session, p: Principal, gid: uuid.UUID) -> dict:
+    g = _pending(db, p, gid)
+    table = db.get(DiningTable, g.table_id) if g.table_id else None
+    gp = Principal(user_id=_system_user(db, g.restaurant_id).id, restaurant_id=g.restaurant_id, role=Role.waiter,
+                   outlet_id=g.outlet_id, outlet_ids=None, permissions=frozenset({P.ORDERS_CREATE, P.KOT_SEND}))
+    customer_id = _find_or_create_customer(db, g.restaurant_id, g.guest_name, g.guest_phone)
+    order_note = g.note
+    if not customer_id and g.guest_name:
+        order_note = f"Guest: {g.guest_name}" + (f" -- {order_note}" if order_note else "")
+    lines = [OrderLineIn(**l) for l in g.lines]
+    order = _place(db, gp, table, customer_id, order_note, lines)  # an error (sold out meanwhile...) leaves the request pending
+    g.status, g.order_id, g.decided_by, g.decided_at, g.seen = "accepted", order.id, p.user_id, datetime.now(UTC), True
+    db.commit()
+    return {"id": str(g.id), "status": g.status, "order_id": str(order.id)}
+
+
+def reject_guest_order(db: Session, p: Principal, gid: uuid.UUID, reason: str | None) -> dict:
+    g = _pending(db, p, gid)
+    g.status, g.reason, g.decided_by, g.decided_at, g.seen = "rejected", clean_text(reason, 200), p.user_id, datetime.now(UTC), True
+    db.commit()
+    return {"id": str(g.id), "status": g.status}
+
+
+def mark_guest_orders_seen(db: Session, p: Principal, ids: list[uuid.UUID] | None) -> int:
+    q = select(GuestOrder).where(GuestOrder.restaurant_id == p.restaurant_id, GuestOrder.status == "auto", GuestOrder.seen.is_(False))
+    if ids is not None:
+        q = q.where(GuestOrder.id.in_(ids))
+    rows = list(db.scalars(q))
+    for g in rows:
+        g.seen = True
+    db.commit()
+    return len(rows)
+
+
+# ------------------------------------------------------------------------------------------------ guest requests (clean table, water...)
+REQUEST_KINDS = {"clean": "Clean the table", "water": "Water", "bill": "Bill please", "other": "Other"}
+
+
+def _restaurant_has_waiters(db: Session, rid: uuid.UUID) -> bool:
+    return db.scalar(select(func.count()).select_from(User).where(User.restaurant_id == rid, User.role == Role.waiter, User.is_active.is_(True))) > 0
+
+
+def throttle_request(ip: str, qr_key: str) -> None:
+    try:
+        abuse.throttle([("tqr:req:ipt:" + _hk("ip", ip) + ":" + qr_key[:33], 12), ("tqr:req:tbl:" + qr_key[:33], 30)], window=timedelta(hours=1), what="requests")
+    except HTTPException as e:
+        raise QrError(429, "rate_limited", "Too many requests from this table just now. Please wait a few minutes.", headers=e.headers) from None
+
+
+def submit_request(db: Session, ctx: Ctx, ip: str, kind: str, note: str | None) -> dict:
+    """The guest asks the staff for something. Needs a table (the restaurant-wide code has no table to walk to). The same kind from the same
+    table while one is still open is not duplicated. Goes to the waiter app when the restaurant has an active waiter, else to the admin bell."""
+    if kind not in REQUEST_KINDS:
+        raise QrError(422, "bad_request_kind", "Pick what you need.")
+    if ctx.table is None:
+        raise QrError(422, "table_required", "Scan the QR on your table to call the staff.")
+    throttle_request(ip, ctx.qr_key)
+    n = clean_text(note, 200) if kind == "other" else None
+    g = db.scalar(select(GuestRequest).where(GuestRequest.restaurant_id == ctx.restaurant.id, GuestRequest.table_id == ctx.table.id,
+                                             GuestRequest.kind == kind, GuestRequest.status == "open"))
+    if g is None:
+        g = GuestRequest(restaurant_id=ctx.restaurant.id, outlet_id=ctx.table.outlet_id, table_id=ctx.table.id, kind=kind, note=n,
+                         to_waiter=_restaurant_has_waiters(db, ctx.restaurant.id), status="open")
+        db.add(g)
+        db.commit()
+    return {"ok": True, "id": str(g.id), "status": g.status, "to_waiter": g.to_waiter}
+
+
+def request_status(db: Session, ctx: Ctx, gid: uuid.UUID) -> dict:
+    g = db.get(GuestRequest, gid)
+    if g is None or g.restaurant_id != ctx.restaurant.id or ctx.table is None or g.table_id != ctx.table.id:
+        raise QrError(404, "not_found", "Request not found.")
+    return {"id": str(g.id), "kind": g.kind, "status": g.status, "to_waiter": g.to_waiter}
+
+
+def list_requests(db: Session, p: Principal) -> list[dict]:
+    """Every open request, for the waiter app AND the admin bell (so nothing is ever missed). `to_waiter` says whether a waiter was
+    on staff when it came in: the admin bell only rings for the ones with no waiter, but always lists them all."""
+    q = select(GuestRequest).where(GuestRequest.restaurant_id == p.restaurant_id, GuestRequest.status == "open")
+    allowed = list(p.outlet_ids) if getattr(p, "outlet_ids", None) is not None else None
+    if allowed is not None:
+        q = q.where(or_(GuestRequest.outlet_id.is_(None), GuestRequest.outlet_id.in_(allowed)))
+    rows = list(db.scalars(q.order_by(GuestRequest.created_at).limit(100)))
+    labels = {t.id: t.label for t in db.scalars(select(DiningTable).where(DiningTable.id.in_({r.table_id for r in rows})))} if rows else {}
+    return [{"id": str(r.id), "kind": r.kind, "label": REQUEST_KINDS.get(r.kind, r.kind), "note": r.note, "table": labels.get(r.table_id),
+             "created_at": r.created_at, "to_waiter": r.to_waiter} for r in rows]
+
+
+def done_request(db: Session, p: Principal, gid: uuid.UUID) -> dict:
+    g = db.get(GuestRequest, gid, with_for_update=True)
+    if g is None or g.restaurant_id != p.restaurant_id:
+        raise HTTPException(404, "Request not found")
+    if g.status != "done":
+        g.status, g.done_by, g.done_at = "done", p.user_id, datetime.now(UTC)
+        db.commit()
+    return {"id": str(g.id), "status": g.status}
 
 
 # ------------------------------------------------------------------------------------------------ reviews: cleaning

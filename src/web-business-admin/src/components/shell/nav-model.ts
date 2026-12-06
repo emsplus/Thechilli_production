@@ -15,7 +15,7 @@ export type NavRole = Role | "unknown" | null;
 export type IconKey =
   | "today" | "alerts" | "overview" | "ai" | "counter" | "orders" | "kitchen" | "cash" | "tables" | "menu" | "stock" | "recipes" | "purchases"
   | "customers" | "reports" | "endOfDay" | "business" | "outlets" | "account" | "staff" | "devices" | "sync" | "audit" | "system"
-  | "reservations" | "modifiers" | "offers" | "attendance" | "manage" | "delivery" | "sessions" | "reviews";
+  | "reservations" | "modifiers" | "offers" | "attendance" | "manage" | "delivery" | "sessions" | "reviews" | "payments" | "reconciliation" | "aggregator" | "dispatch";
 
 export interface NavLeaf {
   /** Real URL (may carry ?tab=). */
@@ -45,12 +45,12 @@ const FRONT: readonly Role[] = ["owner", "manager", "cashier", "waiter"];
 const ALL: readonly Role[] = ["owner", "manager", "cashier", "waiter", "kitchen"];
 
 /** Back-office screens that keep their own URL (bookmarks, notification links) but are listed inside Manage. */
-const MANAGE_PAGE_PATHS = ["/reservations", "/customers", "/reports", "/cash", "/end-of-day"] as const;
+const MANAGE_PAGE_PATHS = ["/reservations", "/customers", "/khata", "/reports", "/cash", "/end-of-day"] as const;
 
 /** Sidebar: three working screens, then Inventory (opens Manage's Inventory tab) and Manage (everything else). Alerts and Ask AI are the top bar's bell and sparkle. */
 export const INVENTORY_LEAF: NavLeaf = { href: "/manage?tab=inventory", label: "Inventory", icon: "stock", roles: ADMIN, tabs: ["inventory"], perm: "inventory.manage", feature: "inventory" };
 /** Manage is shown to every role that may open at least one of its entries (see `canSee`): owner / manager always, cashier and waiter for Customers, Reports, Cash drawer. */
-export const MANAGE_LEAF: NavLeaf = { href: "/manage", label: "Manage", icon: "manage", roles: ALL, tabs: ["*"], paths: ["/modifiers", "/offers", "/attendance", "/procurement", "/audit", "/system", ...MANAGE_PAGE_PATHS] };
+export const MANAGE_LEAF: NavLeaf = { href: "/manage", label: "Manage", icon: "manage", roles: ALL, tabs: ["*"], paths: ["/modifiers", "/offers", "/attendance", "/procurement", "/audit", "/system", "/aggregator", ...MANAGE_PAGE_PATHS] };
 
 export const AREAS: readonly NavArea[] = [
   { id: "sell", label: "Sell", icon: "counter", items: [
@@ -81,10 +81,16 @@ export const MANAGE_ENTRIES: readonly ManageEntry[] = [
   mtab("overview", "Overview", "overview", {}, "main"),
   mpage("reservations", "/reservations", "Reservations", "reservations", { roles: ADMIN, perm: "reservations.manage", cap: "reservations" }),
   mtab("customers", "Customers", "customers", { feature: "customers" }, "operations"),
+  mpage("khata", "/khata", "Udhaar / Khata", "customers", { roles: ["owner", "manager", "cashier"], perm: "payments.record" }),
   mpage("customers-page", "/customers", "Customers", "customers", { roles: ["cashier", "waiter"], perm: "crm.read", feature: "customers" }),
   mpage("reports", "/reports", "Reports", "reports", { roles: ["owner", "manager", "cashier"], perm: "reports.view", feature: "reports" }),
   mpage("cash", "/cash", "Cash drawer", "cash", { roles: FRONT, perm: "cashier.shift", feature: "cash_drawer" }),
   mpage("end-of-day", "/end-of-day", "End of day", "endOfDay", { roles: ADMIN, perm: "reports.close_day" }),
+  // Swiggy / Zomato style marketplace integration (aggregator-service): store mappings, menu mappings, their orders queue.
+  // Same permission as Delivery (both are "orders from outside the counter"), gated by the `aggregator` business capability.
+  // Grouped with the other "operations" pages (kept adjacent so the Manage frame does not open a second Operations
+  // header in the middle of Set up: groups must stay in contiguous runs, see manage-nav.tsx).
+  mpage("aggregator", "/aggregator", "Aggregators", "aggregator", { roles: ADMIN, perm: "delivery.manage", cap: "aggregator" }),
   mtab("menu", "Menu", "menu", { tabs: ["menu", "modifiers", "offers"] }),
   mtab("tables", "Tables", "tables", { cap: "tables" }),
   mtab("reviews", "Reviews", "reviews", { perm: "reports.view" }),
@@ -101,6 +107,18 @@ export const MANAGE_ENTRIES: readonly ManageEntry[] = [
   // Signed-in devices, counter tablets (docs/STAFF_PIN_DEVICES_API.md). Own devices need no permission; staff / counter views need devices.manage.
   mtab("devices", "Devices", "sessions"),
   mtab("delivery", "Delivery", "delivery", { perm: "delivery.manage", cap: "delivery_orders" }),
+  // Standalone delivery-service (riders, OTP, assign/override/cancel): its own microservice and admin API, separate from
+  // the Delivery tab above (pos-service's own self-delivery accept/confirm-payment). Same permission: both are "who may
+  // run delivery operations", owner / manager only.
+  mtab("dispatch", "Dispatch", "dispatch", { perm: "delivery.manage", cap: "delivery_orders" }),
+  // The restaurant's own Razorpay account for customer online payments (distinct from Chilli's platform billing). Owner-only.
+  // Super-Admin-toggleable (platform-core feature payments.online, off by default): gated like Aggregators (cap), so the
+  // tab disappears entirely rather than 403-ing on save when the feature isn't granted to this tenant.
+  mtab("payments", "Online payments", "payments", { roles: ["owner"], perm: "payments.setup", cap: "payments_online" }),
+  // Settlement reconciliation against payments-service (docs/PAYMENTS_INTEGRATION.md "Reconciliation"): owner-only, same
+  // permission as Online payments (payments.setup) since both touch the restaurant's own payment-gateway money. Same
+  // Super-Admin-toggleable gate as Online payments (payments.online).
+  mtab("reconciliation", "Finance / Reconciliation", "reconciliation", { roles: ["owner"], perm: "payments.setup", cap: "payments_online" }),
   mtab("system", "System", "system", { tabs: ["system", "audit"] }),
 ];
 /** Kept for the old name: the tab entries only. */

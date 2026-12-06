@@ -36,7 +36,7 @@ test("validation and a wrong password give friendly messages and stay on /login"
   const s = await seed(request);
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByText("Enter a valid email")).toBeVisible();
+  await expect(page.getByText("Enter your email or mobile number")).toBeVisible();
   await expect(page.getByText("Password required")).toBeVisible();
   await page.getByLabel("Email").fill(s.email);
   await page.getByLabel("Password").fill("definitely-wrong-1");

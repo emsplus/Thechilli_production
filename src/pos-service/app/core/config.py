@@ -317,6 +317,10 @@ class Settings(BaseSettings):
     delivery_service_url: str = ""
     delivery_service_token: SecretStr = SecretStr("")
     public_link_timeout_seconds: float = 2.0
+    # Dispatch console proxy (app/api/v1/dispatch.py): pos-service mints short-lived "svc" tokens for delivery-service's admin API with
+    # the same root secret delivery-service verifies with (its LINK_SECRET). Empty = Dispatch answers 503.
+    delivery_link_secret: SecretStr = SecretStr("")
+    delivery_link_kid: str = "k0"
     extraction_stale_minutes: int = 10  # an invoice still `uploaded` after this long is considered stuck
 
     # Entitlements (docs/ENTITLEMENTS.md): what platform-core says a tenant may use. ENTITLEMENTS_ENFORCE: off (default, nothing
@@ -365,6 +369,18 @@ class Settings(BaseSettings):
     payments_timeout_seconds: float = 5.0  # connect + read; a cashier is waiting, the call is retried by idempotency key
     # Optional public base URL of payments-service, only used to show the owner the webhook URL to paste into Razorpay.
     payments_public_url: str = ""
+
+    # aggregator-service (Swiggy / Zomato style marketplace integrations; web-business-admin/src/lib/aggregatorApi.ts).
+    # AGGREGATOR_JWT_SECRET must equal aggregator-service's JWT_SECRET; audience / issuer must match its JWT_AUDIENCE /
+    # JWT_ISSUER (an empty JWT_ISSUER there accepts any issuer). Calls carry a short-lived HS256 token whose `tid` is
+    # the restaurant id without hyphens (aggregator-service's tenant id format is stricter than a UUID's). Empty URL
+    # or secret = the feature is off (pos-service answers 503, the admin screens hide the section).
+    aggregator_service_url: str = ""
+    aggregator_jwt_secret: SecretStr = SecretStr("")
+    aggregator_jwt_audience: str = "aggregator-service"
+    aggregator_jwt_issuer: str = "pos-service"
+    aggregator_token_ttl_seconds: int = 60
+    aggregator_timeout_seconds: float = 10.0  # connect + read; admin screens, not a cashier waiting on it
 
     # Provisioning (docs/PROVISIONING.md): platform-core creates tenants through /internal/provision/*. The credential is a
     # dedicated key whose SHA-256 (hex) is configured here, never the key itself. Empty = the endpoints answer 404 (disabled).

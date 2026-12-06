@@ -21,6 +21,7 @@ import { needsTable, tablesForType, otherVariant, stageOf, ticketBadge, TYPE_NAM
 import { areaLabel, tableWhere } from "@/lib/tableWhere";
 import { groupCartLines } from "@/lib/groupLines";
 import { PaySheet } from "./PaySheet";
+import { UdhaarSheet } from "@/components/khata/UdhaarSheet";
 import type { PayLine, TenderKind } from "./pay-plan";
 import { DiscountDialog } from "./DiscountDialog";
 import { billDiscountEditable } from "./discountPreview";
@@ -50,6 +51,7 @@ const STAGE_TONE = { draft: "neutral", placed: "info", kitchen: "info", billed: 
 export interface OrderPanelActions {
   place: () => void; addMore: () => void; sendKot: () => void; finalize: () => void; /** Resolves true when the bill was paid (or queued offline); false/undefined = failed, the sheet stays open. */
   payLines: (lines: PayLine[]) => Promise<boolean | undefined>;
+  udhaarDone: () => Promise<boolean | undefined>;
   /** One tap: pays the exact balance with this method (the original "Pay cash"). */
   payExact: (kind: TenderKind) => Promise<boolean | undefined>; settleOffline: (m: PaymentMethod) => void;
   receipt: () => void; cancel: () => void; hold: () => void; startNew: () => void; clear: () => void;
@@ -127,6 +129,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const stage = stageOf(t);
   const { order, bill, prov, kot } = t;
   const [autoPrint, setAutoPrint] = useState(false);
+  const [udhaarOpen, setUdhaarOpen] = useState(false);
   const [payKind, setPayKind] = useState<TenderKind | null>(null); // pay sheet open with this method preselected
   const [paying, setPaying] = useState<TenderKind | null>(null);
   const payNow = (k: TenderKind) => { setPaying(k); void a.payExact(k).finally(() => setPaying(null)); };
@@ -153,7 +156,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const customer = customers.find((x) => x.id === t.customerId);
   // Picking works from the loaded list (also offline); adding a new customer needs the server (the picker says so).
   const pickerFor = (compact: boolean) => (online || customers.length > 0) && (
-    <CustomerPicker customers={customers} value={t.customerId} onChange={a.setCustomer} onCreated={a.customerCreated} disabled={busy} online={online} compact={compact} />
+    <CustomerPicker customers={customers} value={t.customerId} onChange={a.setCustomer} onCreated={a.customerCreated} disabled={busy} online={online} compact={compact} currency={currency} />
   );
   const picker = pickerFor(false);
   const draft = stage === "draft";
@@ -406,7 +409,11 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
       {bill && payKind && (
         <PaySheet key={`${bill.id}:${bill.balance_due}`} open balance={bill.balance_due} currency={currency} initialKind={payKind} payeeName={bill.seller_name} busy={busy}
           onClose={() => setPayKind(null)}
+          onUdhaar={bill.balance_due && Number(bill.balance_due) > 0 ? () => setUdhaarOpen(true) : undefined}
           onPay={async (lines) => { if (await a.payLines(lines)) setPayKind(null); }} />
+      )}
+      {bill && udhaarOpen && (
+        <UdhaarSheet billId={bill.id} customer={customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null} onClose={() => setUdhaarOpen(false)} onDone={() => { setUdhaarOpen(false); setPayKind(null); void a.udhaarDone(); }} />
       )}
       {pricing.priced && (
         <DiscountDialog open={discountOpen} onOpenChange={setDiscountOpen} current={discountNow} itemsTotal={pricing.priced.items} currency={currency}

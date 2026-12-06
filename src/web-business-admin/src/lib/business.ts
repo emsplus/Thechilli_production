@@ -29,6 +29,7 @@ export const canonicalTypes = (sel: readonly string[]): BusinessType[] => BUSINE
 export interface BizCaps {
   dine_in: boolean; outdoor: boolean; takeaway: boolean; delivery_orders: boolean; tables: boolean; reservations: boolean;
   waiter_app: boolean; waiter_table_flow: boolean; kitchen_display: boolean; inventory: boolean; aggregator: boolean;
+  payments_online: boolean;
   order_types: OrderType[];
 }
 export type BizCapKey = Exclude<keyof BizCaps, "order_types">;
@@ -38,7 +39,7 @@ const ALL_TYPES: OrderType[] = ["indoor", "outdoor", "takeaway", "delivery"];
 /** What a restaurant had before business types existed (the fallback). Delivery admin stays hidden unless the plan says it is on. */
 export const LEGACY_CAPS: BizCaps = {
   dine_in: true, outdoor: true, takeaway: true, delivery_orders: false, tables: true, reservations: true, waiter_app: true,
-  waiter_table_flow: true, kitchen_display: true, inventory: true, aggregator: false, order_types: ALL_TYPES,
+  waiter_table_flow: true, kitchen_display: true, inventory: true, aggregator: false, payments_online: false, order_types: ALL_TYPES,
 };
 
 /**
@@ -48,12 +49,15 @@ export const LEGACY_CAPS: BizCaps = {
 export function bizCapsOf(src: { capabilities?: Partial<BizCaps> | null; entitlements?: { features?: Record<string, { enabled: boolean }> } | null } | null | undefined): BizCaps {
   const c = src?.capabilities;
   const feat = (code: string) => src?.entitlements?.features?.[code]?.enabled === true;
-  if (!c || typeof c !== "object") return { ...LEGACY_CAPS, delivery_orders: feat("delivery"), aggregator: feat("aggregator") };
+  if (!c || typeof c !== "object") return { ...LEGACY_CAPS, delivery_orders: feat("delivery"), aggregator: feat("aggregator"), payments_online: feat("payments.online") };
   const b = (k: BizCapKey) => (typeof c[k] === "boolean" ? (c[k] as boolean) : LEGACY_CAPS[k]);
   const out: BizCaps = {
     dine_in: b("dine_in"), outdoor: b("outdoor"), takeaway: b("takeaway"), delivery_orders: b("delivery_orders"), tables: b("tables"),
     reservations: b("reservations"), waiter_app: b("waiter_app"), waiter_table_flow: b("waiter_table_flow"), kitchen_display: b("kitchen_display"),
     inventory: b("inventory"), aggregator: b("aggregator"), order_types: [],
+    // The server's capabilities block has no payments_online (it is a plain Super-Admin-granted feature, platform-core payments.online),
+    // so take it from the entitlement unless a server ever sends the boolean itself.
+    payments_online: typeof c.payments_online === "boolean" ? c.payments_online : feat("payments.online"),
   };
   const listed = Array.isArray(c.order_types) ? ALL_TYPES.filter((t) => c.order_types!.includes(t)) : null;
   out.order_types = listed && listed.length ? listed

@@ -303,6 +303,16 @@ export function usePosActions(store: Store, tax: Tax, labelOf: (t: Ticket) => st
    * queue with the first line's method (a split cannot be queued offline). If some lines were booked and a later one fails, the
    * bill is reloaded so the sheet shows what is still due, and the error is shown.
    */
+  /** The bill was put on the customer's khata (udhaar): the counter is done with this ticket, like a paid one. The bill stays unpaid on the server. */
+  const udhaarDone = (id: string) => guard(id, async () => {
+    const t = get(id);
+    if (!t?.bill) return false;
+    const fresh = await api.bill(t.bill.id);
+    patch(id, (x) => markPaid({ ...x, payKey: null, bill: fresh }));
+    toast.success("Put on khata", { description: labelOf(t) });
+    return true;
+  });
+
   const payLines = (id: string, lines: PayLine[]) => guard(id, async () => {
     const t = get(id);
     const bill = t?.bill;
@@ -439,7 +449,7 @@ export function usePosActions(store: Store, tax: Tax, labelOf: (t: Ticket) => st
     return { serverId: found.id };
   }
 
-  return { place, addMore, sendKot, reprintKot, settleOffline, finalize, applyBillDiscount, adoptBill, payLines, payExact, receipt, cancelServerOrder, cancelOfflineOrder, setCustomer, removePlacedLine, changeTable };
+  return { place, addMore, sendKot, reprintKot, settleOffline, finalize, applyBillDiscount, adoptBill, payLines, udhaarDone, payExact, receipt, cancelServerOrder, cancelOfflineOrder, setCustomer, removePlacedLine, changeTable };
 }
 
 /** The offline provisional receipt's estimate with the running offers (same rule as the live totals). */

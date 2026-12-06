@@ -61,14 +61,14 @@ test("bill number by voice: Bill 2 is created with the items, Bill 1 untouched; 
 
   await expect(tabs(page)).toHaveCount(2);
   await expect(tab(page, /^Bill 1, Takeaway, 0 items/)).toBeVisible(); // untouched
-  await expect(tab(page, /^Bill 2, Dine-in · T3, 3 items/)).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, /^Bill 2, Table T3 · Indoor, 3 items/)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Bill 2" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Customer: Raj/ })).toBeVisible();
   await expect.poll(() => storedDrafts(page)).toBe(2);
 
   await page.reload();
   await expect(tabs(page)).toHaveCount(2);
-  await expect(tab(page, /^Bill 2, Dine-in · T3, 3 items/)).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, /^Bill 2, Table T3 · Indoor, 3 items/)).toHaveAttribute("aria-selected", "true");
   await expect(tab(page, /^Bill 1, Takeaway, 0 items/)).toBeVisible();
 
   // back to Bill 1
@@ -76,7 +76,7 @@ test("bill number by voice: Bill 2 is created with the items, Bill 1 untouched; 
   await expect(target(page)).toHaveText("Adding to Bill 1 (open, 0 items)");
   await add(page);
   await expect(tab(page, /^Bill 1, Takeaway, 1 item/)).toHaveAttribute("aria-selected", "true");
-  await expect(tab(page, /^Bill 2, Dine-in · T3, 3 items/)).toBeVisible(); // nothing leaked into Bill 2
+  await expect(tab(page, /^Bill 2, Table T3 · Indoor, 3 items/)).toBeVisible(); // nothing leaked into Bill 2
   expect(await orders(request, s)).toHaveLength(0);
 
   // "new bill": the lowest free number (3), then Bill 3 exists and is reused with its items merged
@@ -204,13 +204,13 @@ test("\"done\" adds the order without a tap: Hey Zonov, bill 2, dine in, dishes,
   await expect(target(page)).toHaveText("Adding to Bill 2 (new)");
   await say(page, "final", "hey zonov bill number 2, dine in table T3, two lamb karahi, ek garlic naan, done");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(tab(page, /^Bill 2, Dine-in · T3, 3 items/)).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, /^Bill 2, Table T3 · Indoor, 3 items/)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("auto-status")).toHaveText(/Waiting for “Hey Zonov”/, { timeout: 5000 }); // ready for the next order
   // a tapped session: "done" works there too
   await mic(page).click();
   await say(page, "final", "ek garlic naan done");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(tab(page, /^Bill 2, Dine-in · T3, 4 items/)).toBeVisible();
+  await expect(tab(page, /^Bill 2, Table T3 · Indoor, 4 items/)).toBeVisible();
 });
 
 test("\"done\" with words it could not match adds the clear dishes and keeps the rest on the sheet", async ({ page, request }) => {

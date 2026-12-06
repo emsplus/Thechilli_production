@@ -251,7 +251,7 @@ test("only owners and managers see the Printers tab", async ({ page, browser, re
   const cashier = await mk("cashier");
   expect((await request.get(`${API}/print/printers`, { headers: bearer(cashier) })).status()).toBe(403);
   await openAs(page, cashier, "/manage?tab=printers");
-  await expect(page.getByText("Ask the owner or manager")).toBeVisible();
+  await expect(page).not.toHaveURL(/tab=printers/); // a cashier is sent to the first screen they may use, never the Printers tab
   await expect(page.getByRole("link", { name: "Printers", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("print-hub-card")).toHaveCount(0);
 

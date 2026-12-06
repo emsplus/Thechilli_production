@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, Bike, Check, Search, ShoppingBag, Sun, User, UserPlus, Utensils, X } from "lucide-react";
 import { Button, Button as UiButton, Dialog, Input } from "@chilli/ui";
 import { toast } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { createOrFindCustomer, customerLabel, looksLikePhone, phoneHint, phoneProblem } from "@/lib/customers";
+import { khata } from "@/lib/khata";
 import { layoutTransition } from "@/lib/motion";
 import { cn } from "@/lib/cn";
 import type { Customer, DiningTable, OrderType, TableStatus } from "@/lib/types";
@@ -140,13 +141,24 @@ type FormErr = { name?: string; phone?: string; email?: string; form?: string };
  * Name and phone are each optional, at least one. A phone that already belongs to a customer selects that customer.
  * `onChange` may be async (placed orders save through the server); the dialog waits for it.
  */
-export function CustomerPicker({ customers, value, onChange, onCreated, disabled, online, compact = false }: {
+export function CustomerPicker({ customers, value, onChange, onCreated, disabled, online, compact = false, currency = "" }: {
   customers: Customer[]; value: string; onChange: (id: string) => unknown; onCreated: (c: Customer) => void;
   disabled: boolean; online: boolean;
   /** Half-width beside the chosen table: the button reads "Customer" (its name stays "Add customer (optional)"). */
   compact?: boolean;
+  /** Shows what a khata customer owes ("Owes ₹450") next to their name. */
+  currency?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Khata (udhaar) customers come first, with what they owe, so the counter finds them at the top. Needs the server and the
+  // payments permission; without either the list is simply the plain customer list.
+  const [khataList, setKhataList] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!open || !online) return;
+    let live = true;
+    khata.customers().then((rows) => { if (live) setKhataList(new Map(rows.map((r) => [r.customer_id, r.balance]))); }).catch(() => {});
+    return () => { live = false; };
+  }, [open, online]);
   const [mode, setMode] = useState<"search" | "new">("search");
   const [q, setQ] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
@@ -155,11 +167,13 @@ export function CustomerPicker({ customers, value, onChange, onCreated, disabled
   const selected = customers.find((c) => c.id === value);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return customers;
+    const rank = (c: Customer) => (khataList.has(c.id) ? (Number(khataList.get(c.id)) > 0 ? 0 : 1) : 2);
+    const byKhata = (a: Customer[]) => [...a].sort((x, y) => rank(x) - rank(y) || Number(khataList.get(y.id) ?? 0) - Number(khataList.get(x.id) ?? 0));
+    if (!s) return byKhata(customers);
     const digits = s.replace(/\D/g, "").replace(/^0+/, "");
-    return customers.filter((c) => (c.name ?? "").toLowerCase().includes(s)
-      || (!!c.phone && (c.phone.includes(s) || (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits)))));
-  }, [customers, q]);
+    return byKhata(customers.filter((c) => (c.name ?? "").toLowerCase().includes(s)
+      || (!!c.phone && (c.phone.includes(s) || (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits))))));
+  }, [customers, q, khataList]);
   const typed = q.trim();
 
   function close() { setOpen(false); }
@@ -254,7 +268,11 @@ export function CustomerPicker({ customers, value, onChange, onCreated, disabled
                   <button type="button" disabled={saving} onClick={() => void choose(c.id)} aria-current={c.id === value || undefined}
                     className={cn("flex min-h-14 w-full flex-col items-start justify-center rounded-xl border px-4 text-left transition-colors hover:bg-surface-2 disabled:opacity-60",
                       c.id === value ? "border-primary bg-primary-soft/60" : "border-border bg-surface")}>
-                    <span className="font-semibold text-fg">{customerLabel(c)}</span>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="font-semibold text-fg">{customerLabel(c)}</span>
+                      {khataList.has(c.id) && <span data-testid="khata-tag" className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", Number(khataList.get(c.id)) > 0 ? "bg-warning-soft text-warning-fg" : "bg-surface-2 text-fg-muted")}>
+                        {Number(khataList.get(c.id)) > 0 ? `Owes ${formatCurrency(khataList.get(c.id)!, currency)}` : "Khata"}</span>}
+                    </span>
                     {c.name && c.phone && <span className="text-xs text-fg-muted">{c.phone}</span>}
                     {!c.phone && <span className="text-xs text-fg-subtle">No phone</span>}
                   </button>

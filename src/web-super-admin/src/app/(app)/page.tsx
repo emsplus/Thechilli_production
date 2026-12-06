@@ -6,11 +6,12 @@ import { fmtDateTime, fmtNumber, timeAgo, titleCase } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/useResource";
 import { LoadingRows, PageHeader, StatusBadge, InlineError } from "@/components/ui";
+import { SalesBoard } from "@/components/SalesBoard";
 import type { TenantStatus } from "@/lib/api/types";
 
 const STATUSES: TenantStatus[] = ["active", "pending", "suspended"];
 
-/** Platform facts only: counts and statuses. Nothing about what any business sells or who it serves. */
+/** The dashboard: how each active restaurant is selling today (live from its POS), then platform counts and statuses. */
 export default function OverviewPage() {
   const { perms } = useSession();
   const can = (p: Parameters<typeof perms.has>[0]) => perms.has(p);
@@ -31,7 +32,8 @@ export default function OverviewPage() {
 
   return (
     <>
-      <PageHeader title="Overview" subtitle="Platform health at a glance." />
+      <PageHeader title="Dashboard" subtitle="How the restaurants are selling, and platform health at a glance." />
+      {can("tenants.read") ? <SalesBoard /> : null}
       <div className="hq-grid" aria-live="polite">
         <Kpi href="/businesses" label="Businesses" loading={tenants.loading} value={tenants.data ? fmtNumber(tenants.data.total) : ""} error={tenants.error?.message} extra={tenants.data ? STATUSES.map((s) => `${tenants.data!.by[s]} ${s}`).join(" · ") : undefined} />
         {can("onboarding.read") ? <Kpi href="/onboarding" label="New applications" loading={onboarding.loading} value={onboarding.data !== undefined ? fmtNumber(onboarding.data) : ""} error={onboarding.error?.message} extra="waiting for review" /> : null}

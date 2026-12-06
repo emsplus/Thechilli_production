@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    gemini_api_key: str = ""  # AI drafts (services/ai_draft.py); empty = the AI helper answers 503 "not set up"
+    gemini_model: str = ""
     env: str = "production"  # fail closed: local dev, tests and CI must set ENV=development
     database_url: str = "postgresql+psycopg://pos:pos@localhost:5460/plat_dev"
     cors_origins: list[str] = ["http://localhost:3200"]

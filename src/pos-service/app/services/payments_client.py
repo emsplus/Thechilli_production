@@ -85,6 +85,16 @@ class PaymentsClient(Protocol):
 
     def list_unallocated(self, tenant_id: str) -> list[RemoteUnallocated]: ...
 
+    # ---- Settlement reconciliation (docs/PAYMENTS_INTEGRATION.md "Reconciliation"): raw dict pass-through, the pos-service
+    # route's response_model (app/schemas/reconciliation.py) is what validates and shapes the answer for the frontend.
+    def import_settlement(self, tenant_id: str, body: dict) -> dict: ...
+
+    def rematch_settlement(self, tenant_id: str, settlement_id: uuid.UUID) -> list[dict]: ...
+
+    def list_recon_records(self, tenant_id: str, status: str | None = None) -> list[dict]: ...
+
+    def list_unsettled_intents(self, tenant_id: str) -> list[dict]: ...
+
 
 def tenant_id_for(restaurant_id: uuid.UUID) -> str:
     """payments-service tenant ids are lowercase [a-z0-9-], at most 32 chars: the restaurant UUID without hyphens (32 chars)."""
@@ -171,6 +181,18 @@ class HttpPaymentsClient:
         rows = self._request(tenant_id, "GET", "/unallocated-payments")
         return [RemoteUnallocated(intent_id=uuid.UUID(r["intent_id"]), provider_payment_id=r["provider_payment_id"],
                                   amount=int(r["amount"]), currency=r["currency"], refunded=bool(r["refunded"])) for r in rows]
+
+    def import_settlement(self, tenant_id, body):
+        return self._request(tenant_id, "POST", "/reconciliation/settlements", json_body=body)
+
+    def rematch_settlement(self, tenant_id, settlement_id):
+        return self._request(tenant_id, "POST", f"/reconciliation/settlements/{settlement_id}/rematch")
+
+    def list_recon_records(self, tenant_id, status=None):
+        return self._request(tenant_id, "GET", f"/reconciliation/records{f'?status={status}' if status else ''}")
+
+    def list_unsettled_intents(self, tenant_id):
+        return self._request(tenant_id, "GET", "/reconciliation/unsettled")
 
 
 # ------------------------------------------------------------------------------------------------ the dependency
@@ -297,6 +319,48 @@ class FakePaymentsClient:
         return self._leave([RemoteUnallocated(i.id, f"pay_x{n}", amt, i.currency, False)
                             for i in self.intents.values() if i.tenant == tenant_id
                             for n, amt in enumerate(i.extra_payments)])
+
+    # ---- Settlement reconciliation (test double: in-memory, matches shapes only, no real matching logic)
+    def import_settlement(self, tenant_id, body):
+        self._enter(tenant_id, "import_settlement")
+        settlement_id = uuid.uuid4()
+        recs = []
+        for item in body.get("items", []):
+            rec_id = uuid.uuid4()
+            rec = {"id": str(rec_id), "settlement_id": str(settlement_id), "item_type": item["type"],
+                   "provider_txn_id": item["provider_txn_id"], "amount": item["amount"], "fee": item.get("fee", 0),
+                   "tax": item.get("tax", 0), "status": "unmatched", "intent_id": None, "expected_amount": None}
+            recs.append(rec)
+        self._settlements = getattr(self, "_settlements", {})
+        self._recon_records = getattr(self, "_recon_records", {})
+        self._settlements[settlement_id] = tenant_id
+        self._recon_records.setdefault(tenant_id, []).extend(recs)
+        counts: dict[str, int] = {}
+        for r in recs:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        return self._leave({"settlement_id": str(settlement_id), "created": True, "counts": counts})
+
+    def rematch_settlement(self, tenant_id, settlement_id):
+        self._enter(tenant_id, "rematch_settlement")
+        recs = getattr(self, "_recon_records", {}).get(tenant_id, [])
+        return self._leave([r for r in recs if r["settlement_id"] == str(settlement_id)])
+
+    def list_recon_records(self, tenant_id, status=None):
+        self._enter(tenant_id, "list_recon_records")
+        recs = getattr(self, "_recon_records", {}).get(tenant_id, [])
+        return self._leave([r for r in recs if not status or r["status"] == status])
+
+    def list_unsettled_intents(self, tenant_id):
+        self._enter(tenant_id, "list_unsettled_intents")
+        matched = {r["intent_id"] for r in getattr(self, "_recon_records", {}).get(tenant_id, []) if r["status"] == "matched"}
+        return self._leave([self._intent_dict(i) for i in self.intents.values()
+                            if i.tenant == tenant_id and i.status == "succeeded" and str(i.id) not in matched])
+
+    def _intent_dict(self, i: "_FakeIntent") -> dict:
+        return {"id": str(i.id), "tenant_id": i.tenant, "reference": i.reference, "method": i.method, "amount": i.amount,
+                "currency": i.currency, "status": i.status, "captured_amount": i.captured, "refunded_amount": 0,
+                "payment_url": i.payment_url, "qr_payload": i.qr_payload, "provider_ref": None,
+                "provider_payment_id": None, "created_at": "2026-01-01T00:00:00Z"}
 
     @staticmethod
     def _view(i: _FakeIntent) -> RemoteIntent:

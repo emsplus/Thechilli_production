@@ -31,6 +31,7 @@ export SIGNUP_EMAIL_VERIFICATION=false
 export STORAGE_DIR="/tmp/pos-e2e-storage-$API_PORT"
 # Tests must never call the real Gemini API (or depend on a developer's key in apps/api/.env).
 export GEMINI_API_KEY=""
+export AI_OCR_PROVIDER=gemini  # no key => the scan fails (specs build the draft by hand); "auto" would fall to local Tesseract
 # ...except for known fixture bills (e2e/urban-plate-bill.spec.ts): a file whose sha256 has a JSON here is "read" from it.
 export OCR_FIXTURE_DIR="$(pwd)/tests/fixtures/ocr"
 export DEFAULT_COUNTRY=IN  # specs that register without a country get an Indian restaurant (India is the only country)

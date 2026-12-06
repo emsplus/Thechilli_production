@@ -17,7 +17,7 @@ from app.services import audit
 
 router = APIRouter(prefix="/menu/voice-aliases", tags=["menu"])
 # Whoever may take a voice order may teach it (same roles as POST /ai/voice-order); forgetting a phrase is back office.
-# The plan gate (`voice` -> ai.copilot) is on the WRITES only. The list is a search aid every till and the waiter app loads with the
+# The plan gate (`voice` -> voice.order) is on the WRITES only. The list is a search aid every till and the waiter app loads with the
 # menu (smoke 2026-11-01: a waiter on a plan without voice got a 403 on every menu load); it is the restaurant's own data, so any
 # signed-in role may read it (an empty list when nothing was ever learnt).
 voice_plan = Depends(require_feature("voice"))

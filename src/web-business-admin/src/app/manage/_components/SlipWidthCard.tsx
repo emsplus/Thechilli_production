@@ -42,8 +42,8 @@ export function SlipWidthCard() {
       <div className="flex flex-wrap items-center gap-3">
         <div role="radiogroup" aria-label="Slip paper width" className="flex gap-2">
           {([80, 58] as const).map((w) => (
-            <label key={w} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
-              <input type="radio" name="slip-width" value={w} checked={value === w} data-testid={`slip-width-${w}`} onChange={() => setValue(w)} />
+            <label key={w} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+              <input type="radio" className="size-4 accent-[var(--c-primary)]" name="slip-width" value={w} checked={value === w} data-testid={`slip-width-${w}`} onChange={() => setValue(w)} />
               {w} mm
             </label>
           ))}

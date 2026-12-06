@@ -152,6 +152,12 @@ export function TableQrPanel({ open, onClose, canSettings, commonWhenNoTables = 
             <section className="space-y-3 rounded-xl border border-border bg-surface-2 p-3">
               <Switch label={tr("menuOn")} checked={data.menu_enabled} onChange={(e) => void save({ menu_enabled: e.target.checked })} />
               <Switch label={tr("reviewsOn")} checked={data.reviews_enabled} onChange={(e) => void save({ reviews_enabled: e.target.checked })} />
+              <Switch label={tr("orderingOn")} checked={!!data.ordering_enabled} onChange={(e) => void save({ ordering_enabled: e.target.checked })} />
+              <p className="text-xs text-fg-muted">{tr("orderingHint")}</p>
+              {data.ordering_enabled && <>
+                <Switch label={tr("confirmOn")} checked={!!data.confirm_by_staff} onChange={(e) => void save({ confirm_by_staff: e.target.checked })} />
+                <p className="text-xs text-fg-muted">{tr("confirmHint")}</p>
+              </>}
               <p className="text-xs text-fg-muted">{tr("offHint")}</p>
               <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void save({ google_review_url: google.trim() }); }}>
                 <div className="min-w-0 flex-1"><Input label={tr("googleLink")} hint={tr("googleHint")} error={googleErr ?? undefined} value={google} inputMode="url" autoComplete="off"

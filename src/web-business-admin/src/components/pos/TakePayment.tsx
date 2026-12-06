@@ -5,6 +5,7 @@ import { toast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { PaySheet } from "@/app/pos/_components/PaySheet";
 import { API_METHOD, type PayLine } from "@/app/pos/_components/pay-plan";
+import { UdhaarSheet } from "@/components/khata/UdhaarSheet";
 import type { Bill } from "@/lib/types";
 
 /**
@@ -18,6 +19,7 @@ export function TakePayment({ bill, onClose, onPaid }: { bill: Bill | null; onCl
   const [fresh, setFresh] = useState<Bill | null>(null);
   const shown = fresh && bill && fresh.id === bill.id ? fresh : bill;
   const inflight = useRef(false);
+  const [udhaar, setUdhaar] = useState(false);
   if (!bill || !shown) return null;
   async function pay(lines: PayLine[]) {
     if (inflight.current || !bill) return;
@@ -34,5 +36,10 @@ export function TakePayment({ bill, onClose, onPaid }: { bill: Bill | null; onCl
       toast.error(e instanceof ApiError && e.status === 0 ? "No internet connection" : "Payment not taken", { description: e instanceof ApiError ? (e.status === 0 ? "Taking a payment here needs the connection. Use the counter to take it offline." : e.message) : "Please try again." });
     } finally { inflight.current = false; setBusy(false); }
   }
-  return <PaySheet key={`${shown.id}:${shown.balance_due}`} open balance={shown.balance_due} currency={shown.currency} initialKind="cash" payeeName={shown.seller_name} busy={busy} onClose={onClose} onPay={pay} />;
+  return (
+    <>
+      <PaySheet key={`${shown.id}:${shown.balance_due}`} open balance={shown.balance_due} currency={shown.currency} initialKind="cash" payeeName={shown.seller_name} busy={busy} onClose={onClose} onPay={pay} onUdhaar={() => setUdhaar(true)} />
+      {udhaar && <UdhaarSheet billId={bill.id} customer={{ name: shown.customer_name, phone: shown.customer_phone }} onClose={() => setUdhaar(false)} onDone={() => { setUdhaar(false); toast.success("Put on khata", { description: shown.invoice_number }); onClose(); }} />}
+    </>
+  );
 }

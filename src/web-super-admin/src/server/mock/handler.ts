@@ -274,6 +274,21 @@ const statusRoute = (verb: string, to: T.TenantStatus, from: T.TenantStatus[]) =
   });
 statusRoute("suspend", "suspended", ["active"]); statusRoute("reactivate", "active", ["suspended"]); statusRoute("close", "closed", ["active", "suspended", "pending"]);
 
+// Read-only sales (live from the POS in production): deterministic per business so the dashboard has numbers to show.
+route("GET", "/tenants/:ref/sales", "tenants.read", (c) => {
+  const t = tenantOr404(c.s, c.p[0]); if (!t) return NF("Tenant");
+  if (!t.pos_tenant_ref) return err(409, "not_provisioned", "This business is not provisioned on the POS yet.");
+  const seed = [...t.slug].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+  const q = c.q; const end = new Date(`${q.get("end") ?? new Date().toISOString().slice(0, 10)}T00:00:00`);
+  const start = new Date(`${q.get("start") ?? new Date(end.getTime() - 6 * 86400000).toISOString().slice(0, 10)}T00:00:00`);
+  const by_day: { date: string; bills: number; sales: string }[] = [];
+  for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86400000)) {
+    const bills = (seed + d.getDate() * 7) % 23 + 3; by_day.push({ date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, bills, sales: String(bills * (180 + (seed % 90))) });
+  }
+  const bills = by_day.reduce((n, r) => n + r.bills, 0), sales = by_day.reduce((n, r) => n + Number(r.sales), 0);
+  return ok({ name: t.display_name, currency: "INR", from: by_day[0]?.date, to: by_day[by_day.length - 1]?.date, bills, sales: String(sales), tax: String(Math.round(sales * 0.05)),
+    average_bill: bills ? String(Math.round(sales / bills)) : "0", unpaid: { bills: 0, amount: "0" }, by_day, top_items: [], by_payment: [], by_outlet: [] });
+});
 route("GET", "/tenants/:ref/subscription", "subscriptions.read", (c) => {
   const t = tenantOr404(c.s, c.p[0]); if (!t) return NF("Tenant");
   return ok({ current: liveSub(c.s, t.id) ?? null, history: c.s.subs.filter((x) => x.tenant_id === t.id) });

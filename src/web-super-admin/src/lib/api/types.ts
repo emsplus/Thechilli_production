@@ -11,7 +11,7 @@ export const ROLES: readonly Role[] = ["super_admin", "platform_admin", "support
 
 export type Permission =
   | "staff.read" | "staff.manage" | "service_clients.manage"
-  | "tenants.read" | "tenants.write" | "tenants.suspend"
+  | "tenants.read" | "tenants.write" | "tenants.suspend" | "tenants.reset_data"
   | "onboarding.read" | "onboarding.manage"
   | "catalog.read" | "catalog.manage"
   | "subscriptions.read" | "subscriptions.manage"
@@ -251,3 +251,19 @@ export interface TenantBillingSettings {
 /** PUT body: only the fields being changed; null clears the override (inherit plan / default). */
 export type BillingSettingsPut = { [K in BillingSettingKey]?: BillingSettingsValues[K] | null } & { reason: string };
 export interface LedgerQuery { from?: string; to?: string; kind?: LedgerKind | ""; limit?: number; offset?: number }
+
+/** GET /tenants/{ref}/sales: read live from the restaurant's POS. */
+export interface TenantSales {
+  name: string; currency: string; from: string; to: string; bills: number; sales: string; tax: string; average_bill: string;
+  unpaid: { bills: number; amount: string };
+  by_day: { date: string; bills: number; sales: string }[];
+  top_items: { name: string; quantity: number; amount: string }[];
+  by_payment: { method: string; payments: number; amount: string }[];
+  by_outlet: { outlet: string; bills: number; sales: string }[];
+}
+export interface TenantOrderRow {
+  order_id: string; created_at: string; order_type: string; status: string; token: number | null; outlet: string; items: string | null;
+  bill: { id: string; invoice: string; total: string; status: string; paid: string } | null;
+}
+export interface TenantOrders { items: TenantOrderRow[]; from: string; to: string }
+export interface TenantDeleteOut { tenant_id: string; deleted: Record<string, number>; counters_rewound?: { kot: number; invoice: number } }

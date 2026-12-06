@@ -58,7 +58,8 @@ CATALOGUE: tuple[Feature, ...] = (
     Feature("customers", "Customers", "modules", "Customer list, visits and loyalty."),
     Feature("expenses", "Expenses", "modules", "Record and scan expenses."),
     Feature("inventory", "Inventory", "modules", "Stock, recipes, suppliers and purchases."),
-    Feature("ai.copilot", "Ask AI and voice", "modules", "The AI assistant and voice ordering."),
+    Feature("ai.copilot", "Ask AI", "modules", "The AI assistant."),
+    Feature("voice.order", "Voice ordering", "modules", "Take orders by voice (or typed phrase) at the till and in the waiter app."),
     Feature("table_qr", "Table QR ordering", "modules", "Guests order from a QR code on the table."),
     Feature("aggregator", "Aggregator orders", "modules", "Orders that arrive from delivery apps."),
 )

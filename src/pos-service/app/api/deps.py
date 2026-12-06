@@ -59,11 +59,13 @@ SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 READ_ONLY_ALLOWED = (("POST", re.compile(r"/reports/z-report$")), ("POST", re.compile(r"/auth/(change-password)$")))
 # Feature names used by require_feature -> platform-core feature codes (platform-core scripts/seed_catalog.py). delivery and
 # aggregator are the optional modules a business-type selection turns on by default (docs/BUSINESS_TYPES.md).
-FEATURES = {"voice": "ai.copilot", "ai": "ai.copilot", "inventory": "inventory", "kds": "kds", "delivery": "delivery",
+FEATURES = {"voice": "voice.order", "ai": "ai.copilot", "inventory": "inventory", "kds": "kds", "delivery": "delivery",
             "aggregator": "aggregator",
             "marketing": "marketing.campaigns", "table_qr": "table_qr",
             # feature access (services/feature_access.py): back-office modules super admin grants and the owner may switch off
-            "reports": "reports", "cash_drawer": "cash_drawer", "customers": "customers", "expenses": "expenses"}
+            "reports": "reports", "cash_drawer": "cash_drawer", "customers": "customers", "expenses": "expenses",
+            # Super-Admin-toggleable rollout (platform-core alembic 0009): off everywhere until granted per tenant.
+            "payments": "payments.online"}
 
 
 def _suspended_error(e: entitlements.Entitlements) -> EntitlementError:

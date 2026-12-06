@@ -15,6 +15,8 @@ from app.core.security import new_opaque_token, sha256
 from app.core.deps import Principal, authenticate, client_ip, require
 from app.models import OnboardingApplication, OnboardingEvent, utcnow
 from app.services import onboarding as wf
+from app.services import onboarding_draft
+from app.services.ai_draft import DraftModel, get_draft_model
 from app.services.audit import audit
 
 router = APIRouter(tags=["onboarding"])
@@ -55,6 +57,23 @@ class Note(BaseModel):
 
 class Reject(BaseModel):
     reason: str = Field(min_length=3)
+
+
+class DraftIn(BaseModel):
+    prompt: str = Field(min_length=5, max_length=onboarding_draft.MAX_PROMPT)
+
+
+@router.post("/onboarding/ai-draft")
+def ai_draft(body: DraftIn, p: Principal = Depends(require("onboarding.manage", staff_only=True)), db: Session = Depends(get_db),
+             model: DraftModel = Depends(get_draft_model)):
+    """Turns a description into a DRAFT application (business, contact, plan, outlets). Saves nothing: staff review the form in
+    Super Admin and submit it with POST /onboarding/applications, so the normal rules and approval flow apply."""
+    from app.models import Plan
+    plans = {c: n for c, n in db.execute(select(Plan.code, Plan.name).where(Plan.is_active.is_(True), Plan.retired_at.is_(None)))}
+    out = onboarding_draft.draft(model, body.prompt, plans)
+    audit(db, p, "onboarding.ai_draft", "onboarding", None, None, meta={"chars": len(body.prompt)})
+    db.commit()
+    return out
 
 
 @router.post("/onboarding/applications", status_code=201)

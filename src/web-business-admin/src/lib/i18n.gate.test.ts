@@ -30,7 +30,7 @@ describe("English only (NEXT_PUBLIC_ENABLE_LANGUAGES off)", () => {
     for (const label of ["Today", "Kitchen", "Settings", "Sign out", "Stock levels"]) expect(navLabel(label, resolveLocale("hinglish", false))).toBe(label);
   });
   it("no source file outside the translation catalogs contains Devanagari text", () => {
-    const allowed = /(messages\.ts|nav-labels\.ts|locale-switch\.tsx|i18n\.tsx|money\.ts|\.test\.tsx?|PaySheet\.tsx|kitchen\/page\.tsx|reports\/page\.tsx|ReportNotices\.tsx)$/; // the last four hold inline catalogs
+    const allowed = /(messages\.ts|nav-labels\.ts|locale-switch\.tsx|i18n\.tsx|money\.ts|\.test\.tsx?|PaySheet\.tsx|kitchen\/page\.tsx|reports\/page\.tsx|ReportNotices\.tsx|PromptAddSheet\.tsx|KhataView\.tsx|UdhaarSheet\.tsx)$/; // these hold inline catalogs
     const hits: string[] = [];
     const walk = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f) && !allowed.test(p) && DEVANAGARI.test(readFileSync(p, "utf8"))) hits.push(p); } };
     walk(join(__dirname, ".."));

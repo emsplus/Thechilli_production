@@ -34,14 +34,19 @@ FEATURES = [("pos.core", "Chilli Agent billing", "flag"), ("outlets.max", "Outle
             ("order.takeaway", "Takeaway orders", "flag"), ("billing.discount", "Discounts on bills", "flag"),
             ("billing.service_charge", "Service charge", "flag"), ("billing.offers", "Automatic offers", "flag"),
             ("reports", "Reports", "flag"), ("cash_drawer", "Cash drawer", "flag"), ("customers", "Customers", "flag"),
-            ("expenses", "Expenses", "flag"), ("table_qr", "Table QR ordering", "flag")]
+            ("expenses", "Expenses", "flag"), ("table_qr", "Table QR ordering", "flag"),
+            # Super-Admin-toggleable rollout (alembic 0009): deliberately left out of every built-in plan below, so it is OFF
+            # for every tenant (new or existing) until a super admin switches a restaurant on individually (Entitlements).
+            ("payments.online", "Online payments (gateway + reconciliation)", "flag"),
+            # Voice ordering split out of ai.copilot (alembic 0010): on wherever ai.copilot was (the pro plan), toggleable on its own.
+            ("voice.order", "Voice ordering", "flag")]
 ACCESS = {c: None for c in ("order.indoor", "order.outdoor", "order.takeaway", "billing.discount", "billing.service_charge",
                             "billing.offers", "reports", "cash_drawer", "customers", "expenses", "table_qr")}  # on in every plan, like 0008
 # Restaurant-only tenants get delivery/aggregator from their plan; tenants with cloud_kitchen or hotel_kitchen among their
 # business_types get both regardless of plan
 # (business-type defaults in app/services/entitlements.py).
 PLANS = {"starter": (99900, {"pos.core": None, "outlets.max": 1, **ACCESS}), "growth": (249900, {"pos.core": None, "outlets.max": 5, "kds": None, "inventory": None, "delivery": None, **ACCESS}),
-         "pro": (499900, {"pos.core": None, "outlets.max": 25, "kds": None, "inventory": None, "ai.copilot": None, "marketing.campaigns": None,
+         "pro": (499900, {"pos.core": None, "outlets.max": 25, "kds": None, "inventory": None, "ai.copilot": None, "voice.order": None, "marketing.campaigns": None,
                             "delivery": None, "aggregator": None, **ACCESS})}
 ACTOR = "seed-catalog"
 

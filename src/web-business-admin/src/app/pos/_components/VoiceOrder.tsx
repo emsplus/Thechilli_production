@@ -1630,7 +1630,7 @@ export function VoiceOrderButton({ online, disabled, items, cats, tables, custom
         {/* Hands-free switch with its state in words: Listening / Paused / Off (the manual off switch). */}
         {(
         <button type="button" aria-pressed={auto} data-testid="hands-free" onClick={() => writeAuto(!auto)} title={hf.long}
-            aria-label={`Hands-free “Hey Zonov”: ${hf.short}`}
+            aria-label={`${auto ? "Mic on" : "Mic off"}, hands-free “Hey Zonov”: ${hf.short}`}  /* starts with the visible words (WCAG 2.5.3) */
             className={cn("inline-flex h-12 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-2xl border px-2.5 text-xs font-semibold shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               !auto ? "border-border bg-surface text-fg-muted hover:bg-surface-2"
                 : hf.state === "listening" ? "border-danger/40 bg-danger-soft text-danger-fg" : "border-warning bg-warning-soft text-warning-fg")}>

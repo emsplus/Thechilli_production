@@ -100,7 +100,8 @@ test.describe("table QR codes", () => {
       await expect(page.getByRole("heading", { name: "Starters" })).toBeVisible();
       await expect(page.getByText("Spinach and green pea patties")).toBeVisible();
       await expect(page.getByText("₹180")).toBeVisible();
-      await expect(page.getByText("Half ₹220 · Full ₹340")).toBeVisible();
+      await expect(page.getByText("Half · ₹220")).toBeVisible();
+      await expect(page.getByText("Full · ₹340")).toBeVisible();
       await expect(page.getByRole("img", { name: "Vegetarian" }).first()).toBeVisible();
       await expect(page.getByRole("img", { name: "Non-vegetarian" })).toBeVisible();
       const sold = page.locator(".item.sold-out");
@@ -225,4 +226,24 @@ test.describe("table QR codes", () => {
     expect((await request.get(`${API}/table-qr`, { headers: h })).status()).toBe(403);
     expect((await request.get(`${API}/reviews`, { headers: h })).status()).toBe(403);
   });
+});
+
+test("guest menu: Veg / Non-veg switch shows only the matching dishes and All brings everything back", async ({ page, request }) => {
+  const s = await seedIn(request);
+  await richMenu(request, s);
+  const t1 = (await links(request, s)).tables.find((t) => t.label === "T1")!;
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(t1.menu_url);
+  const group = page.getByRole("group", { name: "Show" });
+  await expect(group).toBeVisible();
+  await expect(page.getByText("Chicken 65")).toBeVisible();
+  await group.getByRole("button", { name: "Veg", exact: true }).click();
+  await expect(page.getByText("Chicken 65")).toBeHidden();
+  await expect(page.getByText("Hara Bhara Kabab")).toBeVisible();
+  await group.getByRole("button", { name: "Non-veg" }).click();
+  await expect(page.getByText("Chicken 65")).toBeVisible();
+  await expect(page.getByText("Hara Bhara Kabab")).toBeHidden();
+  await group.getByRole("button", { name: "All" }).click();
+  await expect(page.getByText("Hara Bhara Kabab")).toBeVisible();
+  await expect(page.getByText("Chicken 65")).toBeVisible();
 });

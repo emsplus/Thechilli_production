@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,8 @@ from app.core.db import get_db
 from app.core.security import utcnow
 from app.models import Demo, DemoStatus, Lead, LeadStage, Role
 from app.schemas.api import DemoCreate, DemoOut, DemoUpdate
-from app.services import audit
+from app.services import audit, schedule_draft
+from app.services.ai_draft import DraftModel, get_draft_model
 
 router = APIRouter(tags=["demos"])
 PRE_DEMO = (LeadStage.new, LeadStage.contacted, LeadStage.qualified)
@@ -57,6 +59,19 @@ def schedule_demo(lead_id: uuid.UUID, body: DemoCreate, p: Principal = Depends(r
     audit.record(db, p.user_id, "demo.scheduled", "demo", d.id, {"lead_id": str(lead.id)})
     db.commit()
     return d
+
+
+class ScheduleDraftIn(BaseModel):
+    prompt: str = Field(min_length=3, max_length=schedule_draft.MAX_PROMPT)
+
+
+@router.post("/leads/{lead_id}/schedule-draft")
+def schedule_by_prompt(lead_id: uuid.UUID, body: ScheduleDraftIn, p: Principal = Depends(require_roles(*SALES)),
+                       db: Session = Depends(get_db), model: DraftModel = Depends(get_draft_model)):
+    """Turns "kal 4 baje demo online, parso follow-up call" into a DRAFT demo and follow-ups for this lead. Saves nothing: the UI
+    shows it for review and then saves with POST /leads/{id}/demos and /leads/{id}/activities (every rule there still applies)."""
+    access.get_lead(db, p, lead_id)  # the lead must be visible to this person
+    return schedule_draft.draft(model, body.prompt)
 
 
 @router.get("/demos", response_model=list[DemoOut])

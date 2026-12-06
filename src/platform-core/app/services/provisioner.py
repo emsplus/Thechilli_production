@@ -80,6 +80,9 @@ class Provisioner(Protocol):
     def provision(self, req: ProvisionRequest) -> ProvisionResult: ...
     def status(self, tenant_id: str) -> PosTenantStatus | None: ...
     def set_business_types(self, tenant_id: str, business_types: list[str], reason: str | None = None) -> bool: ...
+    def sales(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None: ...
+    def orders(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None: ...
+    def delete_orders(self, tenant_id: str, order_ids: list[str], confirm_name: str, reason: str) -> dict | None: ...
 
 
 # ------------------------------------------------------------------------------------------------ http
@@ -169,6 +172,46 @@ class HttpProvisioner:
         return True
 
 
+    def sales(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None:
+        """GET /internal/provision/tenants/{id}/sales (scope provision.read). None = pos-service does not know the tenant."""
+        q = "&".join(f"{k}={v}" for k, v in (("start", start), ("end", end)) if v)
+        r = self._request("GET", f"/internal/provision/tenants/{tenant_id}/sales" + (f"?{q}" if q else ""))
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise self._permanent(r)
+        return r.json()
+
+    def orders(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None:
+        """GET /internal/provision/tenants/{id}/orders (scope provision.read): the orders with their bill, newest first."""
+        q = "&".join(f"{k}={v}" for k, v in (("start", start), ("end", end)) if v)
+        r = self._request("GET", f"/internal/provision/tenants/{tenant_id}/orders" + (f"?{q}" if q else ""))
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise self._permanent(r)
+        return r.json()
+
+    def delete_orders(self, tenant_id: str, order_ids: list[str], confirm_name: str, reason: str) -> dict | None:
+        """POST /internal/provision/tenants/{id}/orders/delete (scope provision.reset, NOT in pos-service's default scopes: the
+        operator must enable it on purpose). 422 = the typed name does not match; 409 = e.g. a bill is inside a closed Z report."""
+        r = self._request("POST", f"/internal/provision/tenants/{tenant_id}/orders/delete",
+                          json={"order_ids": order_ids, "confirm_name": confirm_name, "reason": reason})
+        if r.status_code == 404:
+            return None
+        if r.status_code in (409, 422):
+            try:
+                msg = r.json().get("detail") or r.json().get("error", {}).get("message")
+            except ValueError:
+                msg = None
+            raise ProvisioningError(str(msg or "The POS refused. Nothing was deleted."), "delete_refused", False)
+        if r.status_code == 403:
+            raise ProvisioningError("Deleting bills is switched off on the POS server (scope provision.reset is not enabled).", "reset_disabled", False)
+        if r.status_code != 200:
+            raise self._permanent(r)
+        return r.json()
+
+
 # ------------------------------------------------------------------------------------------------ fake
 class FakeProvisioner:
     """In-memory pos-service. Idempotent per key like the real one (a replay re-issues the invite token). A business name
@@ -210,6 +253,20 @@ class FakeProvisioner:
             return False
         t["business_types"] = list(business_types)
         return True
+
+    def sales(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None:
+        if tenant_id not in self.tenants:
+            return None
+        return {"tenant_id": tenant_id, "bills": 0, "sales": "0.00", "by_day": [], "top_items": []}
+
+    def orders(self, tenant_id: str, start: str | None = None, end: str | None = None) -> dict | None:
+        return None if tenant_id not in self.tenants else {"tenant_id": tenant_id, "items": []}
+
+    def delete_orders(self, tenant_id: str, order_ids: list[str], confirm_name: str, reason: str) -> dict | None:
+        if tenant_id not in self.tenants:
+            return None
+        self.tenants[tenant_id].setdefault("deletes", []).append((list(order_ids), confirm_name, reason))
+        return {"tenant_id": tenant_id, "deleted": {"orders": len(order_ids)}}
 
     def accept_invite(self, tenant_id: str) -> None:  # test helper: the owner set a password
         self.tenants[tenant_id]["accepted"] = True

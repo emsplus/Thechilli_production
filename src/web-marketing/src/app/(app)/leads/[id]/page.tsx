@@ -39,6 +39,7 @@ function LeadView({ lead, reload }: { lead: LeadOut; reload: () => void }) {
   const [lostOpen, setLostOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [demoOpen, setDemoOpen] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [assignTo, setAssignTo] = useState(lead.owner_id ?? "");
@@ -60,6 +61,7 @@ function LeadView({ lead, reload }: { lead: LeadOut; reload: () => void }) {
       <PageHeader title={lead.business_name} description={`${lead.contact_name}${lead.city ? ` · ${lead.city}` : ""}`} actions={<><StageBadge stage={lead.stage} />
         {write && <Link href={`/leads/${lead.id}/edit`}><Button>Edit</Button></Link>}
         {write && lead.stage !== "won" && <Button onClick={() => setDemoOpen(true)}>Schedule demo</Button>}
+        {write && lead.stage !== "won" && <Button onClick={() => setPromptOpen(true)}>Schedule with a prompt</Button>}
         {can(role, "invitation.create") && <Button onClick={() => setInviteOpen(true)}>Send invite</Button>}
         {write && lead.stage !== "lost" && <Button variant="ghost" onClick={() => setMergeOpen(true)}>Merge duplicate</Button>}</>} />
       <FormError error={act.error} />
@@ -121,6 +123,7 @@ function LeadView({ lead, reload }: { lead: LeadOut; reload: () => void }) {
         <Textarea label="Why was it lost?" value={reason} onChange={(e) => setReason(e.target.value)} />
       </Dialog>
       <MergeLeadDialog lead={lead} open={mergeOpen} onOpenChange={setMergeOpen} onMerged={reload} />
+      <PromptScheduleSheet key={promptOpen ? "o" : "c"} open={promptOpen} onOpenChange={setPromptOpen} leadId={lead.id} onDone={() => { setDemoVersion((v) => v + 1); reload(); }} />
       <DemoSheet open={demoOpen} onOpenChange={setDemoOpen} leadId={lead.id} onDone={() => { setDemoVersion((v) => v + 1); reload(); }} />
       <InviteSheet key={inviteOpen ? "o" : "c"} open={inviteOpen} onOpenChange={setInviteOpen} leadId={lead.id} defaultEmail={lead.email} />
     </div>
@@ -208,6 +211,44 @@ function DemoSheet({ open, onOpenChange, leadId, onDone }: { open: boolean; onOp
         <Select label="Mode" value={mode} onChange={(e) => setMode(e.target.value as "online" | "on_site")}><option value="online">Online</option><option value="on_site">On site</option></Select>
         {mode === "on_site" && <Input label="Place" value={place} onChange={(e) => setPlace(e.target.value)} />}
         <FormError error={error} />
+      </div>
+    </Sheet>
+  );
+}
+
+function PromptScheduleSheet({ open, onOpenChange, leadId, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; leadId: string; onDone: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [draft, setDraft] = useState<Awaited<ReturnType<typeof api.leads.scheduleDraft>> | null>(null);
+  const ask = useAction();
+  const save = useAction();
+  async function make() {
+    const r = await ask.run(() => api.leads.scheduleDraft(leadId, text.trim()));
+    if (r) setDraft(r);
+  }
+  async function confirm() {
+    if (!draft) return;
+    const r = await save.run(async () => {
+      if (draft.demo) await api.leads.scheduleDemo(leadId, draft.demo);
+      for (const f of draft.followups) await api.leads.addActivity(leadId, { type: f.type, summary: f.summary, due_at: f.due_at, completed: false });
+      return true;
+    });
+    if (r) { toast.show("Scheduled", "success"); onOpenChange(false); onDone(); }
+  }
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title="Schedule with a prompt" description="Write it the way you would say it. You review before anything is saved."
+      footer={<><Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+        {draft ? <Button variant="primary" loading={save.busy} onClick={confirm}>Save all</Button> : <Button variant="primary" loading={ask.busy} disabled={text.trim().length < 3} onClick={make}>Make draft</Button>}</>}>
+      <div className="stack-sm">
+        <Textarea label="What to schedule" value={text} onChange={(e) => { setText(e.target.value); setDraft(null); }} placeholder="kal 4 baje online demo, parso follow-up call" />
+        <FormError error={ask.error ?? save.error} />
+        {draft && (
+          <div className="stack-sm">
+            {draft.warnings.map((w) => <p key={w} className="small muted">{w}</p>)}
+            {draft.demo && <p><strong>Demo:</strong> {fmtDateTime(draft.demo.scheduled_at)} · {draft.demo.duration_minutes} min · {draft.demo.mode}{draft.demo.location ? ` · ${draft.demo.location}` : ""}</p>}
+            {draft.followups.map((f, i) => <p key={i}><strong>Follow-up:</strong> {f.summary} ({f.type.replace("_", " ")}) · {f.due_at ? fmtDateTime(f.due_at) : "no due time"}</p>)}
+          </div>
+        )}
       </div>
     </Sheet>
   );

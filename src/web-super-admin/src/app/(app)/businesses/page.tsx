@@ -18,7 +18,7 @@ export default function BusinessesPage() {
   const filtered = Boolean(status || q);
   return (
     <>
-      <PageHeader title="Businesses" subtitle="Every business on Chilli. Account facts only." />
+      <PageHeader title="All businesses" subtitle="Every business on Chilli. Account facts only." />
       <div className="hq-filters" role="search">
         <Input label="Search" type="search" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} placeholder="Name or slug" />
         <Select label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setOffset(0); }}>

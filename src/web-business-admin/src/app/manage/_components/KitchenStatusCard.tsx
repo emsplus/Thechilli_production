@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChefHat } from "lucide-react";
 import { Button, Input } from "@chilli/ui";
 import { Card, CardHeader, toast } from "@/components/ui";
@@ -26,15 +26,23 @@ export function KitchenStatusCard() {
   const minText = minDraft ?? String(minutes);
   const minN = Number(minText);
   const minValid = /^\d{1,3}$/.test(minText.trim()) && minN >= DISPLAY_MIN && minN <= DISPLAY_MAX;
-  const dirty = value !== current || (minDraft !== null && minN !== minutes);
+  const [autoSaved, setAutoSaved] = useState(0);
+  const [autoDraft, setAutoDraft] = useState<string | null>(null);
+  useEffect(() => { api.restaurant().then((r) => setAutoSaved(Number((r as { kitchen_auto_done_minutes?: number }).kitchen_auto_done_minutes ?? 0))).catch(() => {}); }, []);
+  const autoText = autoDraft ?? String(autoSaved);
+  const autoN = Number(autoText);
+  const autoValid = /^\d{1,3}$/.test(autoText.trim()) && autoN >= 0 && autoN <= 180;
+  const autoDirty = autoDraft !== null && autoN !== autoSaved;
+  const dirty = value !== current || (minDraft !== null && minN !== minutes) || autoDirty;
   const [saving, setSaving] = useState(false);
   const save = async () => {
-    if (saving || !dirty || !minValid) return;
+    if (saving || !dirty || !minValid || !autoValid) return;
     setSaving(true);
     try {
       // PUT /restaurant replaces name / GSTIN / address, so the current profile goes along unchanged.
       const r = await api.restaurant();
-      await api.updateRestaurant({ name: r.name, trn: r.trn, address: r.address ?? null, kitchen_status_mode: value, kitchen_display_minutes: minN });
+      await api.updateRestaurant({ name: r.name, trn: r.trn, address: r.address ?? null, kitchen_status_mode: value, kitchen_display_minutes: minN, kitchen_auto_done_minutes: autoN });
+      setAutoSaved(autoN); setAutoDraft(null);
       setKitchenMode(value); setKitchenDisplayMinutes(minN); setDraft(null); setMinDraft(null); refreshRestaurantMeta();
       toast.success(t("saved"));
     } catch (e) {
@@ -63,8 +71,12 @@ export function KitchenStatusCard() {
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
         </div>
       )}
+      <div className="mt-3 w-64">
+        <Input label={t("autoDone")} inputMode="numeric" value={autoText} data-testid="kitchen-auto-done-minutes" hint={t("autoDoneHint")}
+          error={autoValid ? undefined : t("autoDoneRange")} onChange={(e) => setAutoDraft(e.target.value)} />
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="button" iconStart={<ChefHat />} loading={saving} disabled={!dirty || !minValid} onClick={() => void save()}>{t("save")}</Button>
+        <Button type="button" iconStart={<ChefHat />} loading={saving} disabled={!dirty || !minValid || !autoValid} onClick={() => void save()}>{t("save")}</Button>
         <p className="text-sm text-fg-muted">{t("note")}</p>
       </div>
     </Card>

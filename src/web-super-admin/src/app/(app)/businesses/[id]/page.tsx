@@ -10,6 +10,8 @@ import { useCan } from "@/lib/session";
 import { useAction, useResource } from "@/lib/useResource";
 import { DefList, InlineError, PageHeader, ReasonDialog, ResourceView, StatusBadge } from "@/components/ui";
 import { CreditPanel } from "@/components/CreditPanel";
+import { SalesPanel } from "@/components/SalesPanel";
+import { SalesStrip } from "@/components/SalesBoard";
 
 type Act = "suspend" | "reactivate" | "close";
 const COPY: Record<Act, { title: string; desc: (n: string) => string; confirm: string }> = {
@@ -48,6 +50,7 @@ export default function BusinessDetailPage() {
             {can("tenants.suspend") && t.status !== "closed" ? <Button variant="danger-soft" onClick={() => setAct("close")}>Close</Button> : null}
           </>} />
           {t.status_reason ? <p className="hq-sub" style={{ marginBottom: 16 }}>Status reason: {t.status_reason} ({fmtDateTime(t.status_changed_at)})</p> : null}
+          {can("tenants.read") && t.status !== "closed" && t.pos_tenant_ref ? <SalesStrip tenantRef={t.slug} /> : null}
           <div className="hq-grid-2">
             <Card as="section">
               <h2 className="hq-card-title">Business profile</h2>
@@ -69,6 +72,7 @@ export default function BusinessDetailPage() {
             </Card>
           </div>
           {can("wallet.read") ? <div style={{ marginTop: 16 }}><CreditPanel tenantRef={t.slug} tenantName={t.display_name} /></div> : null}
+          {can("tenants.read") && t.status !== "closed" ? <div style={{ marginTop: 16 }}><SalesPanel tenantRef={t.slug} tenantName={t.display_name} /></div> : null}
           <h2 className="hq-h2">Outlets</h2>
           <Table<Outlet> caption="Outlets" getKey={(o) => o.id} rows={t.outlets} empty={<p className="hq-muted">No outlets registered yet.</p>} columns={[
             { key: "n", header: "Outlet", render: (o) => o.name }, { key: "c", header: "Code", render: (o) => o.code ?? "–" }, { key: "ci", header: "City", render: (o) => o.city ?? "–" },

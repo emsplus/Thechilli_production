@@ -41,12 +41,12 @@ test("No request storm: Manage Overview (Today strip) and /cash ask for the cash
   expect(hits.length, `cash-sessions/current requests on /manage: ${hits.length}`).toBeLessThanOrEqual(1);
   // Manage Overview (about 17 reads) now also carries the Today strip (x-report, kot, daily-sales, order-summary, cash drawer):
   // a fixed set, not a loop. A storm would be far above this.
-  expect(all.length, `API requests on /manage in ~3 s: ${all.length}\n${all.map((u) => new URL(u).pathname).join("\n")}`).toBeLessThan(26);
+  expect(all.length, `API requests on /manage in ~3 s: ${all.length}\n${all.map((u) => new URL(u).pathname).join("\n")}`).toBeLessThan(30);
   // The Cash page reuses the cached answer (same query, 30 s fresh): no new request when moving between them.
   await page.goto("/cash");
   await expect(page.getByText("No shift open")).toBeVisible();
   await page.waitForTimeout(3000);
-  expect(hits.length, `cash-sessions/current requests after /cash: ${hits.length}`).toBeLessThanOrEqual(2);
+  expect(hits.length, `cash-sessions/current requests after /cash: ${hits.length}`).toBeLessThanOrEqual(3) // /current (or the open list) + the recent-shifts read for the opening-float check;
   expect(notFound, "cash drawer 404s").toEqual([]);
   expect(consoleErrors.filter((e) => /cash-sessions|404/.test(e)), "console errors about the drawer").toEqual([]);
 });

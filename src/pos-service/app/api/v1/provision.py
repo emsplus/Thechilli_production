@@ -5,7 +5,7 @@ import hmac
 import ipaddress
 import logging
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -86,6 +86,38 @@ def tenant_status(tenant_id: uuid.UUID, db: Session = Depends(get_db), _: str = 
     if out is None:
         raise HTTPException(404, "Tenant not found")
     return out
+
+
+@router.get("/tenants/{tenant_id}/sales")
+def tenant_sales(tenant_id: uuid.UUID, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
+                 _: str = Depends(provision_auth("provision.read"))):
+    """Platform staff: bills, sales, average bill, unpaid, per day, best sellers, payment methods and outlets of a restaurant."""
+    from app.services import tenant_admin
+    return tenant_admin.sales_summary(db, tenant_id, start, end)
+
+
+@router.get("/tenants/{tenant_id}/orders")
+def tenant_orders(tenant_id: uuid.UUID, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
+                  _: str = Depends(provision_auth("provision.read"))):
+    """Platform staff: the restaurant's orders (with their bill) newest first, for choosing which ones to delete."""
+    from app.services import tenant_admin
+    return tenant_admin.list_orders(db, tenant_id, start, end)
+
+
+class DeleteOrdersIn(BaseModel):
+    order_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    confirm_name: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.post("/tenants/{tenant_id}/orders/delete")
+def delete_orders(tenant_id: uuid.UUID, data: DeleteOrdersIn, db: Session = Depends(get_db),
+                  _: str = Depends(provision_auth("provision.reset"))):
+    """Platform staff: deletes the CHOSEN orders with their bills, payments, KOTs, print jobs and numbers (docs/SUPER_ADMIN_CONTROL.md).
+    Needs the `provision.reset` scope, which is NOT in the default scopes (add it to PROVISION_KEY_SCOPES on purpose), the
+    restaurant's exact name and a reason; refused for a bill inside a closed Z report; audit-logged."""
+    from app.services import tenant_admin
+    return tenant_admin.delete_orders(db, tenant_id, data.order_ids, data.confirm_name, data.reason)
 
 
 class BusinessTypesUpdateIn(BaseModel):

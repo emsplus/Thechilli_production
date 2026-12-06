@@ -9,11 +9,11 @@ export interface NavArea { id: string; label: string; href: string; items: NavIt
  * permission-driven (no locked or teaser items). Nothing in here may point at tenant operational data.
  */
 export const NAV: NavArea[] = [
-  { id: "overview", label: "Overview", href: "/", items: [{ href: "/", label: "Overview", need: ["tenants.read"] }, { href: "/analytics", label: "Analytics", need: ["analytics.read"] }] },
+  { id: "overview", label: "Overview", href: "/", items: [{ href: "/", label: "Dashboard", need: ["tenants.read"] }, { href: "/analytics", label: "Analytics", need: ["analytics.read"] }] },
   {
     id: "businesses", label: "Businesses", href: "/businesses",
     items: [
-      { href: "/businesses", label: "Businesses", need: ["tenants.read"] },
+      { href: "/businesses", label: "All businesses", need: ["tenants.read"] },
       { href: "/outlets", label: "Outlets", need: ["tenants.read"] },
       { href: "/onboarding", label: "Onboarding", need: ["onboarding.read"] },
     ],
@@ -30,7 +30,7 @@ export const NAV: NavArea[] = [
   {
     id: "growth", label: "Growth", href: "/growth",
     items: [
-      { href: "/growth", label: "Growth", need: ["analytics.read"] },
+      { href: "/growth", label: "Growth stats", need: ["analytics.read"] },
       { href: "/platform/marketing", label: "Marketing team", need: ["marketing.read"] },
     ],
   },
@@ -74,6 +74,13 @@ export function permissionsForPath(pathname: string): readonly Permission[] | nu
   const items = NAV.flatMap((a) => a.items).sort((a, b) => b.href.length - a.href.length);
   const hit = items.find((i) => (i.href === "/" ? pathname === "/" : pathname === i.href || pathname.startsWith(i.href + "/")));
   return hit ? hit.need : null;
+}
+
+/** The side-panel group a page belongs to (shown above the page title so you always know where you are); null for account pages. */
+export function areaLabelForPath(pathname: string): string | null {
+  const hit = NAV.flatMap((a) => a.items.map((i) => ({ area: a.label, href: i.href }))).sort((a, b) => b.href.length - a.href.length)
+    .find((i) => (i.href === "/" ? pathname === "/" : pathname === i.href || pathname.startsWith(i.href + "/")));
+  return hit?.area ?? null;
 }
 
 export const pathAllowed = (pathname: string, perms: PermSet) => {

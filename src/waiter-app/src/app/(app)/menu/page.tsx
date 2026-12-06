@@ -16,7 +16,7 @@ import { searchItems } from "@/lib/aliases";
 import { useAliases } from "@/lib/aliasStore";
 import { useT, type Key } from "@/lib/i18n";
 import { allowedModes, showTables, type ServiceMode } from "@/lib/capabilities";
-import { useProfile } from "@/lib/capsStore";
+import { useProfile, useVoiceAllowed } from "@/lib/capsStore";
 
 const MODE_LABEL: Record<ServiceMode, Key> = { dine_in: "tables.dinein", takeaway: "tables.takeaway", delivery: "tables.delivery" };
 
@@ -33,6 +33,7 @@ export default function MenuPage() {
   const [q, setQ] = useState("");
   const dq = useDeferredValue(q);
   const [sheet, setSheet] = useState<{ item: MenuItem; mode: "pick" | "detail" } | null>(null);
+  const voiceAllowed = useVoiceAllowed();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const closeVoice = useCallback(() => setVoiceOpen(false), []);
   // "done" on the voice sheet added dishes: a toast with Undo for 8 seconds (nothing is placed or sent)
@@ -92,7 +93,7 @@ export default function MenuPage() {
           <input type="search" aria-label={t("menu.searchAria")} placeholder={t("menu.search")} value={q} onChange={(e) => setQ(e.target.value)} />
           {q && <button type="button" className="clear" aria-label="Clear search" onClick={() => setQ("")}>×</button>}
         </div>
-        {voiceProvider && (
+        {voiceProvider && voiceAllowed && (
           <button className="iconbtn mic-btn" aria-label={t("voice.micAria")} onClick={() => setVoiceOpen(true)}>
             <svg viewBox="0 0 24 24" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>

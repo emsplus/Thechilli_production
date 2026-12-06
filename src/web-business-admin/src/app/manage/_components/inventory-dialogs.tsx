@@ -4,18 +4,21 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowDownRight, ArrowUpRight, ClipboardCheck, FileText, Minus, ReceiptText, SlidersHorizontal, Trash2, Truck, Undo2 } from "lucide-react";
-import { Badge, type BadgeTone, Button, Dialog, Input, Notice, Select, Sheet, Table } from "@chilli/ui";
+import { ArrowDownRight, ArrowUpRight, ClipboardCheck, FileText, Minus, Plus, ReceiptText, SlidersHorizontal, Trash2, Truck, Undo2 } from "lucide-react";
+import { Badge, type BadgeTone, Button, Dialog, IconButton, Input, Notice, Select, Sheet, Table } from "@chilli/ui";
 import { Money, SegmentedControl, Skeleton, toast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { isMissing } from "@/lib/inventoryApi";
 import { formatDateTime } from "@/lib/datetime";
 import { mulDecimal } from "@/lib/decimal";
-import type { CountResult, InventoryItem, Movement, MovementKind, Supplier } from "@/lib/types";
+import type { CountResult, InventoryItem, ItemConversion, Movement, MovementKind, Supplier } from "@/lib/types";
 import { friendly } from "./ReorderEmailDialog";
-import { BASE_LABEL, prettyQty, unitsFor } from "@/lib/units";
+import { BASE_LABEL, prettyQty, unitsFor, unitsOfDimension } from "@/lib/units";
 import { uuid } from "@/lib/uuid";
 
 const QTY = /^\d+(\.\d{1,3})?$/;
+const FACTOR_RE = /^\d{1,8}(\.\d{1,6})?$/;
+const MAX_CONVERSIONS = 30;
 const msg = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
 
 /** A key generated once per dialog open and reused for retries, so a double submit can never post twice. */
@@ -314,6 +317,84 @@ export function LedgerSheet({ item, onClose, onOpenInvoice }: { item: InventoryI
   );
 }
 
+/* ------------------------------------------------------------------ per-item unit conversions */
+type ConvRow = { unit_code: string; factor_to_base: string };
+
+/** "1 box = X {base_unit}": purchase/recipe units for one item, each convertible to its base unit. A separate save from
+ * the rest of the edit form, since it is its own endpoint (PUT replaces every row). Hidden entirely when the server
+ * does not have the route yet (404/405/501); read-only (no add/remove/save) when `canEdit` is false. */
+function ConversionsSection({ item, canEdit }: { item: InventoryItem; canEdit: boolean }) {
+  const [rows, setRows] = useState<ConvRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const options = useMemo(() => unitsOfDimension(item.base_unit).filter((u) => u !== item.base_unit), [item.base_unit]);
+
+  useEffect(() => {
+    let off = false;
+    // (a new item remounts this section via its key, so loading / err / hidden already start fresh)
+    api.itemConversions(item.id).then((r: ItemConversion[]) => { if (!off) setRows(r.map((c) => ({ unit_code: c.unit_code, factor_to_base: c.factor_to_base }))); })
+      .catch((e) => { if (off) return; if (isMissing(e)) setHidden(true); else setErr(msg(e)); })
+      .finally(() => { if (!off) setLoading(false); });
+    return () => { off = true; };
+  }, [item.id]);
+
+  if (hidden) return null;
+
+  const addRow = () => setRows((r) => (r.length >= MAX_CONVERSIONS ? r : [...r, { unit_code: options[0] ?? "", factor_to_base: "" }]));
+  const removeRow = (i: number) => setRows((r) => r.filter((_, idx) => idx !== i));
+  const update = (i: number, patch: Partial<ConvRow>) => setRows((r) => r.map((row, idx) => (idx === i ? { ...row, ...patch } : row)));
+
+  const invalid = rows.some((r) => !r.unit_code.trim() || !FACTOR_RE.test(r.factor_to_base.trim()) || Number(r.factor_to_base) <= 0);
+  const dupe = new Set(rows.map((r) => r.unit_code.trim().toLowerCase())).size !== rows.length;
+
+  async function save() {
+    setErr(null); setSaving(true);
+    try {
+      const saved = await api.saveItemConversions(item.id, rows.map((r) => ({ unit_code: r.unit_code.trim(), factor_to_base: r.factor_to_base.trim() })));
+      setRows(saved.map((c) => ({ unit_code: c.unit_code, factor_to_base: c.factor_to_base })));
+      toast.success("Unit conversions saved");
+    } catch (e) { setErr(msg(e)); } finally { setSaving(false); }
+  }
+
+  return (
+    <fieldset className="space-y-3 rounded-xl border border-border p-3">
+      <legend className="px-1 text-sm font-medium text-fg">Unit conversions</legend>
+      <p className="text-xs text-fg-subtle">Purchase or recipe units that convert to {item.base_unit}, e.g. &quot;1 box = 12 {item.base_unit}&quot;.</p>
+      {err && <Notice tone="danger">{err}</Notice>}
+      {loading ? (
+        <Skeleton className="h-11 w-full" />
+      ) : (
+        <div className="space-y-2">
+          {rows.map((r, i) => (
+            <div key={i} className="grid grid-cols-[1fr_1fr_2.75rem] items-center gap-2">
+              <select aria-label={`Unit ${i + 1}`} disabled={!canEdit} value={r.unit_code} onChange={(e) => update(i, { unit_code: e.target.value })}
+                className="h-11 w-full rounded-lg border border-border-strong bg-surface px-2 text-base text-fg disabled:opacity-60 sm:text-sm">
+                <option value="">Choose unit…</option>
+                {options.map((u) => <option key={u} value={u}>{u}</option>)}
+                {r.unit_code && !options.includes(r.unit_code) && <option value={r.unit_code}>{r.unit_code}</option>}
+              </select>
+              <input aria-label={`Factor to ${item.base_unit}, row ${i + 1}`} inputMode="decimal" placeholder={`e.g. 12`} disabled={!canEdit} value={r.factor_to_base}
+                onChange={(e) => update(i, { factor_to_base: e.target.value })}
+                className="tnum h-11 w-full rounded-lg border border-border-strong bg-surface px-3 text-base text-fg placeholder:text-fg-subtle disabled:opacity-60 sm:text-sm" />
+              {canEdit && <IconButton label={`Remove ${r.unit_code || `row ${i + 1}`}`} icon={<Trash2 />} onClick={() => removeRow(i)} />}
+            </div>
+          ))}
+          {rows.length === 0 && <p className="text-xs text-fg-subtle">No conversions yet. Purchases and recipes for this item use {item.base_unit} only.</p>}
+        </div>
+      )}
+      {dupe && <p role="alert" className="text-xs font-medium text-danger-fg">Each unit can only appear once.</p>}
+      {canEdit && (
+        <div className="flex items-center justify-between gap-2">
+          <Button type="button" variant="secondary" size="sm" iconStart={<Plus />} disabled={loading || rows.length >= MAX_CONVERSIONS} onClick={addRow}>Add unit</Button>
+          <Button type="button" variant="primary" size="sm" loading={saving} disabled={loading || invalid || dupe} onClick={() => void save()}>Save conversions</Button>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 /* ------------------------------------------------------------------ edit item */
 const editSchema = z.object({
   name: z.string().trim().min(1, "Enter a name").max(200, "Keep it under 200 characters"),
@@ -322,8 +403,9 @@ const editSchema = z.object({
 });
 type EditForm = z.infer<typeof editSchema>;
 
-/** Rename an item or change its reorder level. The base unit is shown but cannot change (the ledger depends on it). */
-export function EditItemDialog({ item, onClose, onDone }: { item: InventoryItem | null; onClose: () => void; onDone: () => void }) {
+/** Rename an item or change its reorder level. The base unit is shown but cannot change (the ledger depends on it).
+ * `canEdit` also gates the unit-conversions table below the form (view-only, same as the rest of this dialog, when false). */
+export function EditItemDialog({ item, canEdit = true, onClose, onDone }: { item: InventoryItem | null; canEdit?: boolean; onClose: () => void; onDone: () => void }) {
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<EditForm>({ resolver: zodResolver(editSchema), defaultValues: { name: "", reorder_level: "0", supplier_id: "", reorder_quantity: "", reorder_unit: "g" } });
   const [err, setErr] = useState<string | null>(null);
   const suppliers = useSuppliers(!!item);
@@ -363,6 +445,7 @@ export function EditItemDialog({ item, onClose, onDone }: { item: InventoryItem 
           hint={shown?.suggested_quantity ? `Empty = ask for about ${prettyQty(shown.suggested_quantity, shown.base_unit)}.` : undefined} />
         <p className="text-xs text-fg-subtle">Counted in {shown ? BASE_LABEL[shown.base_unit].toLowerCase() : "base units"}. The unit cannot be changed once an item has stock history.</p>
       </form>
+      {shown && <div className="mt-4"><ConversionsSection key={shown.id} item={shown} canEdit={canEdit} /></div>}
     </Dialog>
   );
 }

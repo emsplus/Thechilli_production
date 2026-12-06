@@ -77,18 +77,19 @@ describe("sidebar: only Chilli Agent, Orders, Kitchen, Inventory and Manage", ()
 
 describe("the Manage panel lists every screen that left the sidebar, once", () => {
   it("lists the groups in order: Overview, Operations, Set up", () => {
-    expect(MANAGE_ENTRIES.map((e) => e.label)).toEqual(["Overview", "Reservations", "Customers", "Customers", "Reports", "Cash drawer", "End of day",
-      "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "System"]);
+    expect(MANAGE_ENTRIES.map((e) => e.label)).toEqual(["Overview", "Reservations", "Customers", "Udhaar / Khata", "Customers", "Reports", "Cash drawer", "End of day", "Aggregators",
+      "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "System"]);
     expect(MANAGE_ENTRIES.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i)).toEqual(["main", "operations", "setup"]);
     expect(MANAGE_GROUP_LABEL).toEqual({ main: null, operations: "Operations", setup: "Set up" });
   });
-  it("owner / manager: Reservations, Customers, Reports, Cash drawer and End of day are in Operations; Customers only once", () => {
+  it("owner / manager: Reservations, Customers, Reports, Cash drawer, End of day and Aggregators are in Operations; Customers only once", () => {
     for (const r of ["owner", "manager"]) {
       const e = visibleManageEntries(r as NavRole, gateOf(r));
-      expect(e.filter((x) => x.group === "operations").map((x) => x.label)).toEqual(["Reservations", "Customers", "Reports", "Cash drawer", "End of day"]);
+      expect(e.filter((x) => x.group === "operations").map((x) => x.label)).toEqual(["Reservations", "Customers", "Reports", "Cash drawer", "End of day", "Aggregators"]);
       expect(e.filter((x) => x.label === "Customers")).toHaveLength(1);
       expect(e.find((x) => x.label === "Customers")?.href).toBe("/manage?tab=customers");
-      expect(e.map((x) => x.label)).toEqual(["Overview", "Reservations", "Customers", "Reports", "Cash drawer", "End of day", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Staff", "Restaurant", "Billing", "Printers", "Delivery"]);
+      // "Online payments" and "Finance / Reconciliation" need payments.setup, which this fixture's PERMS does not grant either role.
+      expect(e.map((x) => x.label)).toEqual(["Overview", "Reservations", "Customers", "Reports", "Cash drawer", "End of day", "Aggregators", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Staff", "Restaurant", "Billing", "Printers", "Delivery", "Dispatch"]);
     }
   });
   it("owner: every moved screen keeps its own URL", () => {
@@ -97,11 +98,11 @@ describe("the Manage panel lists every screen that left the sidebar, once", () =
   });
   it("cashier gets Customers and Cash drawer (Reports too only when the permission is granted); waiter only Customers; kitchen nothing", () => {
     expect(manageOf("cashier")).toEqual(["Customers", "Cash drawer"]);
-    expect(visibleManageEntries("cashier", { can: () => true, feature: () => true }).map((e) => e.label)).toEqual(["Customers", "Reports", "Cash drawer"]);
-    expect(visibleManageEntries("cashier").map((e) => `${e.label}:${e.href}`)).toEqual(["Customers:/customers", "Reports:/reports", "Cash drawer:/cash"]);
+    expect(visibleManageEntries("cashier", { can: () => true, feature: () => true }).map((e) => e.label)).toEqual(["Udhaar / Khata", "Customers", "Reports", "Cash drawer"]);
+    expect(visibleManageEntries("cashier").map((e) => `${e.label}:${e.href}`)).toEqual(["Udhaar / Khata:/khata", "Customers:/customers", "Reports:/reports", "Cash drawer:/cash"]);
     expect(manageOf("waiter")).toEqual(["Customers"]);
     expect(manageOf("kitchen")).toEqual([]);
-    expect(visibleManageEntries(null as NavRole).map((e) => e.label)).toEqual(["Customers", "Reports", "Cash drawer"]);
+    expect(visibleManageEntries(null as NavRole).map((e) => e.label)).toEqual(["Udhaar / Khata", "Customers", "Reports", "Cash drawer"]);
     expect(visibleManageTabs("cashier")).toEqual([]);
   });
   it("offline (role unknown) lists each label once", () => {
@@ -120,7 +121,7 @@ describe("the Manage panel lists every screen that left the sidebar, once", () =
     for (const no of ["Reservations", "End of day", "Menu", "Staff", "Inventory", "System"]) expect(l).not.toContain(no);
   });
   it("lists the original sections in order", () => {
-    expect(MANAGE_TABS.map((t) => t.label)).toEqual(["Overview", "Customers", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "System"]);
+    expect(MANAGE_TABS.map((t) => t.label)).toEqual(["Overview", "Customers", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "System"]);
   });
   it("maps routes and old tab names to the entry that holds them", () => {
     expect(manageTabFor("/manage", "menu")?.label).toBe("Menu");
@@ -140,7 +141,7 @@ describe("the Manage panel lists every screen that left the sidebar, once", () =
   });
   it("keeps the panel's old gating for the tabs: Tables / Delivery by business type, Reviews / Delivery / Billing by permission, the rest always (owner / manager)", () => {
     const t = visibleManageTabs("owner", { can: (p) => !["reports.view", "delivery.manage", "billing.view", "system.view", "inventory.manage"].includes(p), feature: (c) => c !== "inventory", has: (c) => c !== "tables" }).map((x) => x.label);
-    expect(t).toEqual(["Overview", "Customers", "Menu", "Recipes", "Inventory", "Staff", "Restaurant", "Features", "Printers"]);
+    expect(t).toEqual(["Overview", "Customers", "Menu", "Recipes", "Inventory", "Staff", "Restaurant", "Features", "Printers", "Online payments", "Finance / Reconciliation"]);
   });
   it("entries whose permission is missing are hidden (Reports, Reservations, End of day)", () => {
     const l = visibleManageEntries("owner", { can: (p) => !["reports.view", "reservations.manage", "reports.close_day"].includes(p), feature: () => true }).map((x) => x.label);

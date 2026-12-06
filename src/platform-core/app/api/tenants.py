@@ -192,6 +192,69 @@ def push_business_types(db: Session, p: Principal, t: Tenant, reason: str | None
     return res
 
 
+def _pos_call(fn):
+    from app.services.provisioner import ProvisioningError
+    try:
+        return fn()
+    except ProvisioningError as e:
+        raise errors.AppError(502 if e.retryable else 409, e.code, str(e)) from None
+
+
+@router.get("/tenants/{ref}/sales")
+def tenant_sales(ref: str, start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"), end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                 _: Principal = Depends(require("tenants.read", staff_only=True)), db: Session = Depends(get_db)):
+    """What the restaurant sold, read live from its POS: bills, sales, average bill, unpaid, per day, best sellers, payment methods,
+    outlets. `start` / `end` are local days (default: the last 30 days)."""
+    from app.services.provisioner import get_provisioner
+    t = resolve_tenant(db, ref)
+    if not t.pos_tenant_ref:
+        raise errors.conflict("This business is not provisioned on the POS yet.", "not_provisioned")
+    out = _pos_call(lambda: get_provisioner().sales(t.pos_tenant_ref, start, end))
+    if out is None:
+        raise errors.not_found("The POS does not know this business.")
+    return out
+
+
+@router.get("/tenants/{ref}/orders")
+def tenant_orders(ref: str, start: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"), end: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                  _: Principal = Depends(require("tenants.reset_data", staff_only=True)), db: Session = Depends(get_db)):
+    """The restaurant's orders with their bill (invoice, total, paid), newest first: the list to choose bills to delete from."""
+    from app.services.provisioner import get_provisioner
+    t = resolve_tenant(db, ref)
+    if not t.pos_tenant_ref:
+        raise errors.conflict("This business is not provisioned on the POS yet.", "not_provisioned")
+    out = _pos_call(lambda: get_provisioner().orders(t.pos_tenant_ref, start, end))
+    if out is None:
+        raise errors.not_found("The POS does not know this business.")
+    return out
+
+
+class DeleteOrdersIn(BaseModel):
+    order_ids: list[str] = Field(min_length=1, max_length=200)
+    confirm_name: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.post("/tenants/{ref}/orders/delete")
+def delete_tenant_orders(ref: str, body: DeleteOrdersIn, p: Principal = Depends(require("tenants.reset_data", staff_only=True, step_up=True)),
+                         db: Session = Depends(get_db)):
+    """Deletes the CHOSEN orders with their bills, payments, KOTs, print jobs and (when they were the newest) their numbers on the
+    POS. Super admin only, second factor, the restaurant's exact name typed, and the POS server must have the reset scope switched
+    on. Audit-logged here and on the POS. Not undoable: take a DB backup first."""
+    from app.services.provisioner import get_provisioner
+    for oid in body.order_ids:
+        parse_uuid(oid)
+    t = resolve_tenant(db, ref)
+    if not t.pos_tenant_ref:
+        raise errors.conflict("This business is not provisioned on the POS yet.", "not_provisioned")
+    out = _pos_call(lambda: get_provisioner().delete_orders(t.pos_tenant_ref, body.order_ids, body.confirm_name, body.reason))
+    if out is None:
+        raise errors.not_found("The POS does not know this business.")
+    audit(db, p, "tenant.orders_deleted", "tenant", t.id, t.id, meta={"reason": body.reason, "orders": len(body.order_ids), "deleted": out.get("deleted")})
+    db.commit()
+    return out
+
+
 @router.put("/tenants/{ref}/profile")
 def put_profile(ref: str, body: ProfileIn, p: Principal = Depends(require("tenants.write", staff_only=True)),
                 db: Session = Depends(get_db)):

@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, ErrorState } from "@chilli/ui";
-import { visibleNav } from "@/lib/nav";
+import { areaLabelForPath, visibleNav } from "@/lib/nav";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { useRouteGuard, useSession } from "@/lib/session";
 import { LoadingRows } from "./ui";
@@ -16,6 +16,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const allowed = useRouteGuard();
   const [openFor, setOpenFor] = useState<string | null>(null);
   const open = openFor === pathname;
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const n = navRef.current;
+    if (!n) return;
+    const top = document.querySelector<HTMLElement>(".hq-top");
+    if (top) document.documentElement.style.setProperty("--hq-top-h", `${top.offsetHeight}px`);
+    const a = n.querySelector<HTMLElement>('[aria-current="page"]');
+    if (a && (a.offsetTop < n.scrollTop || a.offsetTop + a.offsetHeight > n.scrollTop + n.clientHeight)) n.scrollTop = Math.max(0, a.offsetTop - n.clientHeight / 2);
+  }, [pathname, state.status]);
 
   useEffect(() => { if (state.status === "anon") router.replace("/login"); }, [state.status, router]);
 
@@ -24,7 +33,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const nav = visibleNav(perms);
   const me = state.me;
-  const activeArea = nav.find((a) => a.items.some((i) => (i.href === "/" ? pathname === "/" : pathname === i.href || pathname.startsWith(i.href + "/"))));
 
   return (
     <div className="hq-shell">
@@ -39,29 +47,24 @@ export function Shell({ children }: { children: ReactNode }) {
           <Button size="sm" onClick={() => void signOut()}>Sign out</Button>
         </div>
       </header>
-      <nav id="hq-nav" className={`hq-nav${open ? " is-open" : ""}`} aria-label="Main">
+      <nav ref={navRef} id="hq-nav" className={`hq-nav${open ? " is-open" : ""}`} aria-label="Main">
         <ul>
           {nav.map((a) => (
             <li key={a.id}>
-              {a.items.length === 1 ? (
-                <Link href={a.href} className="hq-area" aria-current={activeArea?.id === a.id ? "page" : undefined}>{a.label}</Link>
-              ) : (
-                <>
-                  <span className="hq-area hq-area--label" id={`area-${a.id}`}>{a.label}</span>
-                  <ul aria-labelledby={`area-${a.id}`}>
-                    {a.items.map((i) => (
-                      <li key={i.href}>
-                        <Link href={i.href} className="hq-item" aria-current={pathname === i.href || pathname.startsWith(i.href + "/") ? "page" : undefined}>{i.label}</Link>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
+              <span className="hq-area hq-area--label" id={`area-${a.id}`}>{a.label}</span>
+              <ul aria-labelledby={`area-${a.id}`}>
+                {a.items.map((i) => (
+                  <li key={i.href}>
+                    <Link href={i.href} className="hq-item" aria-current={(i.href === "/" ? pathname === "/" : pathname === i.href || pathname.startsWith(i.href + "/")) ? "page" : undefined}>{i.label}</Link>
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
       </nav>
       <main id="main" tabIndex={-1} className="hq-main">
+        {allowed && areaLabelForPath(pathname) ? <p className="hq-eyebrow" data-testid="page-area">{areaLabelForPath(pathname)}</p> : null}
         {allowed ? children : <EmptyState title="Not available for your role" description="Ask a super admin if you need access to this area." actionLabel="Go to overview" onAction={() => router.push("/")} />}
       </main>
     </div>

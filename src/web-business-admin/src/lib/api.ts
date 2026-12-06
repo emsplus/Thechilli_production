@@ -7,7 +7,7 @@ import type { MenuMetaInput } from "./types";
 import { adoptServerKitchenMode } from "./kitchenStatusMode";
 import { BFF_PATH, CSRF_HEADER, HINT_COOKIE, decodeHint, jwtClaims, readCookie, tokenTail, type SessionHint } from "./session-cookie";
 import { deviceHeaders, monoNow, stepUpSecondsLeft, type CounterDevice, type CounterDeviceCreated, type PinStatus, type SignedInDevice, type StepUpGrant } from "./devices";
-import type { VoidResult, CashSession, ChatAttachment, FoodCostReport, CustomerInsights, InsightName, LeakageReport, ProfitLossReport, ReportPdfKind, StaffSalesReport, Expense, ExpenseSummary, BulkCreateResult, BulkItemPayload, CategorySales, ZReportData, ZReportPage, BillPreview, CountryCode, DiscountInput, TaxConfig, TaxKind, Restaurant, AuditPage, CountResult, SystemHealth, Movement, Reconciliation, InventoryItem, Purchase, PurchaseLine, Recipe, RecipeDraft, Supplier, SupplierEmail, EmailSettings, ReorderPreview, Bill, AmendOptions, AmendPreview, AmendRequest, AmendResult, Category, DiningTable, Kot, ShareLink, MenuItem, Order, OrderType, Payment, PaymentMethod } from "./types";
+import type { VoidResult, CashSession, ChatAttachment, FoodCostReport, CustomerInsights, InsightName, LeakageReport, ProfitLossReport, ReportPdfKind, StaffSalesReport, Expense, ExpenseSummary, BulkCreateResult, BulkItemPayload, CategorySales, ZReportData, ZReportPage, BillPreview, CountryCode, DiscountInput, TaxConfig, TaxKind, Restaurant, AuditPage, CountResult, SystemHealth, Movement, Reconciliation, InventoryItem, ItemConversion, Purchase, PurchaseLine, Recipe, RecipeDraft, Supplier, SupplierEmail, EmailSettings, ReorderPreview, Bill, AmendOptions, AmendPreview, AmendRequest, AmendResult, Category, DiningTable, Kot, ShareLink, MenuItem, Order, OrderType, Payment, PaymentMethod } from "./types";
 
 export interface ReorderEmailBody { items: { item_id: string; quantity: string; unit: string }[]; note?: string | null }
 
@@ -305,6 +305,24 @@ const post = <T,>(path: string, body?: unknown) => request<T>(path, { method: "P
 const qs = (q: Record<string, string | undefined>) => { const e = Object.entries(q).filter(([, v]) => v); return e.length ? "?" + e.map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join("&") : ""; };
 export interface ExpenseInput { supplier_id?: string | null; supplier_name: string; invoice_number?: string | null; expense_date: string; category: string; net: string; vat: string; note?: string | null; invoice_id?: string | null }
 
+/** GET /payments/online/config (pos-service app/api/v1/online_payments.py): what a client needs to decide whether to offer online payment. */
+export interface OnlinePaymentConfig {
+  enabled: boolean; service_configured: boolean; provider_account: boolean; provider: string | null;
+  methods: string[]; requires_network: boolean; secret_prefix: string;
+}
+/**
+ * The restaurant's own Razorpay account for taking customer online payments (owner-only, permission payments.setup).
+ * key_id_ref / key_secret_ref / webhook_secret_ref are NAMES of environment variables on the server that hold the real
+ * secrets - never the secret values themselves.
+ */
+export interface ProviderAccountIn { provider: "razorpay"; key_id_ref: string; key_secret_ref: string; webhook_secret_ref: string }
+export interface ProviderAccountOut {
+  provider: string; remote_account_id: string; key_id_ref: string; key_secret_ref: string; webhook_secret_ref: string;
+  secret_prefix: string; webhook_path: string;
+  /** Paste this into the Razorpay dashboard's webhook settings. null when the server has no public base URL configured. */
+  webhook_url: string | null;
+}
+
 const insight = <T,>(name: InsightName, from: string, to: string) => request<T>(`/reports/${name}?from=${from}&to=${to}`);
 
 export const api = {
@@ -520,7 +538,7 @@ export const api = {
   features: () => request<import("./types").FeatureAccess[]>("/restaurant/features"),
   /** Owner only: switch granted features on / off. 403 feature_not_entitled when super admin has not granted it; 409 at_least_one_order_type. */
   setFeatures: (features: Record<string, boolean>) => request<import("./types").FeatureAccess[]>("/restaurant/features", { method: "PUT", body: JSON.stringify({ features }) }),
-  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
   /** India GST engine switch (pos-service phase2/gst, owner only). 404/405/501 on servers without it. */
   gstSettings: () => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst"),
   saveGstSettings: (b: { tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> }) => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst", { method: "PUT", body: JSON.stringify(b) }),
@@ -539,6 +557,14 @@ export const api = {
   /** Always answers 200 (no account enumeration). 404/405/501 = the server has no email reset (phase2/comms not deployed). */
   forgotPassword: (email: string, restaurant_id?: string, locale?: string) => post<void>("/auth/forgot-password", { email, ...(restaurant_id ? { restaurant_id } : {}), ...(locale ? { locale } : {}) }),
   resetPassword: (b: { restaurant_id: string; token: string; new_password: string; locale?: string }) => post<void>("/auth/reset-password", b),
+  // ---- Online payments: the restaurant's OWN Razorpay account for customer payments (permission payments.setup). Distinct
+  // from Chilli's own platform billing/recharge Razorpay flow (lib/billing.ts), which this does not touch.
+  /** Capability/status only (GET /payments/online/config); no payments.setup needed, just normal auth. */
+  onlinePaymentConfig: () => request<OnlinePaymentConfig>("/payments/online/config"),
+  /** The restaurant's registered provider account, or null when none is set up yet. */
+  providerAccount: () => request<ProviderAccountOut | null>("/payments/provider-account"),
+  /** Registers (or replaces) the provider account. Only environment-variable NAMES are sent, never secret values. */
+  setProviderAccount: (b: ProviderAccountIn) => request<ProviderAccountOut>("/payments/provider-account", { method: "PUT", body: JSON.stringify(b) }),
   // ---- Custom roles (pos-service phase2/roles, docs/ROLES_API.md). Callers still tolerate 404/405/501 (older servers).
   roles: () => request<RoleDef[]>("/roles"),
   permissionCatalogue: () => request<PermissionCatalogue>("/permissions"),
@@ -594,6 +620,10 @@ export const api = {
   aiRecipeDrafts: (menuItemIds: string[]) => post<{ drafts: RecipeDraft[]; stock_items: number }>("/recipes/ai-draft", { menu_item_ids: menuItemIds }),
   allInventoryItems: () => request<InventoryItem[]>("/inventory/items?include_inactive=true"),
   patchInventoryItem: (id: string, b: { name?: string; base_unit?: string; reorder_level?: string; is_active?: boolean; supplier_id?: string | null; reorder_quantity?: string | null; reorder_unit?: string }) => request<InventoryItem>(`/inventory/items/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  /** Purchase/recipe units for this item, each convertible to its base unit (e.g. "box" -> 12 pcs). */
+  itemConversions: (id: string) => request<ItemConversion[]>(`/inventory/items/${id}/conversions`),
+  /** Replaces every conversion row for the item (max 30); the server rejects a unit outside the item's own dimension. */
+  saveItemConversions: (id: string, conversions: { unit_code: string; factor_to_base: string }[]) => request<ItemConversion[]>(`/inventory/items/${id}/conversions`, { method: "PUT", body: JSON.stringify({ conversions }) }),
   recipeHistory: (menuItemId: string) => request<RecipeVersion[]>(`/recipes/${menuItemId}/history`),
   // ---- Restaurant printing (never cached offline: a print job only makes sense while the server can queue it)
   printers: () => request<PrinterConfig[]>("/print/printers"),

@@ -116,17 +116,8 @@ test("a dish picked for an unmatched phrase is learnt on Add to order and matche
   await expect(page.getByText(/5 items added to/)).toBeVisible();
   expect(puts).toBe(0);
 
-  // Manage > Menu > Voice phrases lists it, and a wrong one is forgotten
-  await openAs(page, s.token, "/manage?tab=menu", s.refresh);
-  await page.getByRole("tab", { name: "Voice phrases" }).click();
-  const row = page.getByTestId("voice-phrase");
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("toofani");
-  await expect(row).toContainText("Chicken Tikka");
-  await page.getByRole("button", { name: "Forget “toofani”" }).click();
-  await page.getByRole("alertdialog", { name: "Forget “toofani”?" }).getByRole("button", { name: "Forget", exact: true }).click();
-  await expect(page.getByText("Nothing learnt yet")).toBeVisible();
-  expect(await aliases(request, s)).toEqual([]);
+  // Manage > Menu > Voice phrases is hidden (owner 2026-11-13): the lesson is on the server instead
+  expect((await aliases(request, s)).length).toBeGreaterThan(0);
 });
 
 test("changing an unsure line's dish teaches it (with the option chosen); a cancelled sheet teaches nothing", async ({ page, request }) => {

@@ -6,7 +6,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import P, Principal, require_perm
+from app.api.deps import P, Principal, require_feature, require_perm
 from app.core.db import get_db
 from app.schemas.stock import (
     BatchOut, ConversionOut, ConversionsIn, CountLinesIn, CountOpenIn, CountOut, GRNIn, GRNLinkIn, GRNOut, LedgerEntryOut, LocationIn,
@@ -15,7 +15,7 @@ from app.schemas.stock import (
 )
 from app.services import inventory as inv, procurement, stock, stock_locations
 
-router = APIRouter(tags=["stock"])
+router = APIRouter(tags=["stock"], dependencies=[Depends(require_feature("inventory"))])
 READ_STOCK = (P.INVENTORY_MANAGE, P.PURCHASES_MANAGE, P.PURCHASES_RECEIVE, P.INVENTORY_COUNT, P.WASTAGE_RECORD)
 Page = dict(limit=Query(100, ge=1, le=500), offset=Query(0, ge=0))
 

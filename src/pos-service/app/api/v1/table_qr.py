@@ -35,12 +35,13 @@ class QrSettingsIn(BaseModel):
     menu_enabled: bool | None = None
     reviews_enabled: bool | None = None
     ordering_enabled: bool | None = None
+    confirm_by_staff: bool | None = None
     google_review_url: str | None = Field(default=None, max_length=600)
 
 
 def _settings_out(s) -> dict:
     return {"menu_enabled": bool(s.menu_enabled), "reviews_enabled": bool(s.reviews_enabled),
-            "ordering_enabled": bool(s.ordering_enabled), "google_review_url": s.google_review_url}
+            "ordering_enabled": bool(s.ordering_enabled), "confirm_by_staff": bool(s.confirm_by_staff), "google_review_url": s.google_review_url}
 
 
 @router.get("/table-qr", dependencies=[qr_plan])
@@ -101,6 +102,8 @@ def put_settings(data: QrSettingsIn, p: Principal = Depends(require_perm(P.SETTI
         s.reviews_enabled = changes["reviews_enabled"] = data.reviews_enabled
     if data.ordering_enabled is not None:
         s.ordering_enabled = changes["ordering_enabled"] = data.ordering_enabled
+    if data.confirm_by_staff is not None:
+        s.confirm_by_staff = changes["confirm_by_staff"] = data.confirm_by_staff
     if "google_review_url" in data.model_fields_set:
         s.google_review_url = changes["google_review_url"] = svc.clean_google_url(data.google_review_url)
     if changes:
@@ -113,6 +116,48 @@ def put_settings(data: QrSettingsIn, p: Principal = Depends(require_perm(P.SETTI
 def get_settings(p: Principal = Depends(require_perm(P.SETTINGS_MANAGE, P.REPORTS_VIEW, P.TABLES_MANAGE)),
                  db: Session = Depends(get_db)):
     return _settings_out(svc.get_settings(db, p.restaurant_id))
+
+
+# ------------------------------------------------------------------------------------------------ staff: guest orders
+class GuestRejectIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class GuestReadIn(BaseModel):
+    ids: list[uuid.UUID] | None = Field(default=None, max_length=500)  # None = every unseen one
+
+
+@router.get("/table-qr/guest-orders")
+def guest_orders(p: Principal = Depends(require_perm(P.ORDERS_CREATE)), db: Session = Depends(get_db)):
+    """The bell: guest orders waiting for staff, plus QR orders that went straight to the kitchen and are not marked seen."""
+    return svc.list_guest_orders(db, p)
+
+
+@router.post("/table-qr/guest-orders/{gid}/accept")
+def guest_order_accept(gid: uuid.UUID, p: Principal = Depends(require_perm(P.ORDERS_CREATE, P.KOT_SEND)), db: Session = Depends(get_db)):
+    return svc.accept_guest_order(db, p, gid)
+
+
+@router.post("/table-qr/guest-orders/{gid}/reject")
+def guest_order_reject(gid: uuid.UUID, data: GuestRejectIn | None = None, p: Principal = Depends(require_perm(P.ORDERS_CREATE)),
+                       db: Session = Depends(get_db)):
+    return svc.reject_guest_order(db, p, gid, data.reason if data else None)
+
+
+@router.post("/table-qr/guest-orders/read")
+def guest_orders_read(data: GuestReadIn, p: Principal = Depends(require_perm(P.ORDERS_CREATE)), db: Session = Depends(get_db)):
+    return {"marked": svc.mark_guest_orders_seen(db, p, data.ids)}
+
+
+@router.get("/table-qr/requests")
+def guest_requests(p: Principal = Depends(require_perm(P.ORDERS_CREATE)), db: Session = Depends(get_db)):
+    """Open guest requests (clean table, water...): waiters get the ones routed to waiters, the admin bell the ones with no waiter."""
+    return svc.list_requests(db, p)
+
+
+@router.post("/table-qr/requests/{gid}/done")
+def guest_request_done(gid: uuid.UUID, p: Principal = Depends(require_perm(P.ORDERS_CREATE)), db: Session = Depends(get_db)):
+    return svc.done_request(db, p, gid)
 
 
 # ------------------------------------------------------------------------------------------------ owner: reviews
@@ -178,8 +223,8 @@ def public_menu(token: str, request: Request, db: Session = Depends(get_db)):
     body["table"] = {"label": ctx.table.label} if ctx.table is not None else None
     body["review_path"] = (f"/rv/{svc.make_token(svc.KIND_REVIEW, ctx.restaurant.id, ctx.parsed.table_id, ctx.parsed.gen)}"
                            if ctx.cfg.reviews_enabled else None)
-    # Ordering needs a table (docs/TABLE_QR_ORDERING.md): the restaurant-wide ("general") QR stays view-only even when on.
-    body["ordering_enabled"] = bool(ctx.cfg.ordering_enabled and ctx.table is not None)
+    # A table QR orders to that table; the restaurant-wide ("general") QR places a takeaway order (docs/TABLE_QR_ORDERING.md).
+    body["ordering_enabled"] = bool(ctx.cfg.ordering_enabled)
     return JSONResponse(body, headers={"Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, nofollow"})
 
 
@@ -216,12 +261,39 @@ class GuestOrderIn(BaseModel):
 @router.post("/table-qr/public/order/{token}", status_code=201)
 def public_order_submit(token: str, data: GuestOrderIn, request: Request, db: Session = Depends(get_db)):
     """Places the order and sends it to the kitchen in one step (docs/TABLE_QR_ORDERING.md); payment stays at the
-    counter. 404 qr_inactive when ordering is off for this restaurant or the code is a restaurant-wide ("general")
-    one -- ordering needs a real table."""
+    counter. 404 qr_inactive when ordering is off for this restaurant. A restaurant-wide ("general") code places a
+    takeaway order and needs a guest name or phone (422 guest_contact_required)."""
     ctx = _resolve(db, request, token, svc.KIND_MENU)
     lines = [OrderLineIn(item_id=l.item_id, variant_id=l.variant_id, quantity=l.quantity, note=l.note) for l in data.lines]
     return svc.submit_order(db, ctx, _ip(request), guest_name=data.guest_name, guest_phone=data.guest_phone,
                             lines=lines, note=data.note)
+
+
+class GuestRequestIn(BaseModel):
+    kind: str = Field(max_length=10)
+    note: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/table-qr/public/request/{token}", status_code=201)
+def public_request_submit(token: str, data: GuestRequestIn, request: Request, db: Session = Depends(get_db)):
+    """A guest asks the staff for something from the table: kind clean | water | bill | other."""
+    ctx = _resolve(db, request, token, svc.KIND_MENU)
+    return svc.submit_request(db, ctx, _ip(request), data.kind, data.note)
+
+
+@router.get("/table-qr/public/request-status/{token}/{gid}")
+def public_request_status(token: str, gid: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    _menu_limit(request)
+    ctx = _resolve(db, request, token, svc.KIND_MENU)
+    return svc.request_status(db, ctx, gid)
+
+
+@router.get("/table-qr/public/order-status/{token}/{gid}")
+def public_order_status(token: str, gid: uuid.UUID, request: Request, db: Session = Depends(get_db)):
+    """The guest's order progress: stage waiting | rejected | kitchen | preparing | ready | cancelled (docs/TABLE_QR_ORDERING.md)."""
+    _menu_limit(request)
+    ctx = _resolve(db, request, token, svc.KIND_MENU)
+    return svc.guest_status(db, ctx, gid)
 
 
 # ------------------------------------------------------------------------------------------------ public pages (outside /api/v1)
@@ -229,15 +301,22 @@ PAGES = Path(__file__).resolve().parents[2] / "assets" / "table_qr"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 PAGE_HEADERS = {"Content-Security-Policy": CSP, "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow, noarchive",
-                "Cache-Control": "public, max-age=300", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+                "Cache-Control": "no-cache", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
 STATIC = {"tq.css": "text/css; charset=utf-8", "menu.js": "text/javascript; charset=utf-8",
           "review.js": "text/javascript; charset=utf-8", "common.js": "text/javascript; charset=utf-8",
-          "favicon.svg": "image/svg+xml"}
+          "favicon.svg": "image/svg+xml", "game.js": "text/javascript; charset=utf-8"}
 pages = APIRouter(include_in_schema=False)
 
 
 def _page(name: str) -> HTMLResponse:
-    return HTMLResponse((PAGES / name).read_text(encoding="utf-8"), headers=PAGE_HEADERS)
+    html = (PAGES / name).read_text(encoding="utf-8")
+    # Every script / style link carries the file's own change time (?v=...): a phone that kept an older copy under a long cache lifetime
+    # asks for the new file the moment the page itself changes.
+    for f in STATIC:
+        p = PAGES / f
+        if p.exists():
+            html = html.replace(f'"/qr-static/{f}"', f'"/qr-static/{f}?v={int(p.stat().st_mtime)}"')
+    return HTMLResponse(html, headers=PAGE_HEADERS)
 
 
 # The shell is the same for every token; the script asks the API, which decides. `{token:path}` also takes an empty token (`/m/`) and a
@@ -260,4 +339,4 @@ def static_file(name: str):
     if name not in STATIC:
         raise HTTPException(404, "Not found")
     return FileResponse(PAGES / name, media_type=STATIC[name],
-                        headers={**{k: v for k, v in PAGE_HEADERS.items() if k != "Cache-Control"}, "Cache-Control": "public, max-age=3600"})
+                        headers={**{k: v for k, v in PAGE_HEADERS.items() if k != "Cache-Control"}, "Cache-Control": "no-cache"})  # always revalidated (ETag): a changed page script reaches phones at once, an unchanged one is a 304

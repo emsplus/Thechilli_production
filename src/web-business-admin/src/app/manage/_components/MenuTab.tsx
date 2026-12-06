@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Archive, Download, Pencil, Plus, RotateCcw, Tags } from "lucide-react";
+import { Archive, Download, Pencil, Plus, RotateCcw, Sparkles, Tags } from "lucide-react";
 import { Badge, Button, Checkbox, EmptyState, IconButton, Input, Notice, PillTabs, SegmentedControl, Select, Skeleton, Switch } from "@chilli/ui";
 import { DataTable, downloadCsv, toCsv, type DataColumn } from "@chilli/ui/data";
 import { FoodImage } from "@/components/pos/food-image";
@@ -16,6 +16,7 @@ import { useCurrency, useTaxConfig } from "@/lib/taxConfig";
 import { useMsg } from "@/lib/i18n";
 import type { MenuItem } from "@/lib/types";
 import { BulkMenuSheet, type BulkKind } from "./BulkMenuSheet";
+import { PromptAddSheet } from "./PromptAddSheet";
 import { CategoriesSheet } from "./CategoriesSheet";
 import { ItemDialog } from "./ItemDialog";
 import { MENU_MSG } from "./menu-messages";
@@ -59,6 +60,7 @@ export function MenuTab({ view: sectionView }: { view?: string } = {}) {
   const [archived, setArchived] = useState(false);
   const [dialog, setDialog] = useState<{ item: MenuItem | null } | null>(null);
   const [catsOpen, setCatsOpen] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<BulkKind | null>(null);
   const [busy, setBusy] = useState(false);
@@ -176,6 +178,7 @@ export function MenuTab({ view: sectionView }: { view?: string } = {}) {
             <Button iconStart={<Download />} disabled={shown.length === 0} onClick={exportCsv}>{t("exportCsv")}</Button>
             {canEdit && <Button iconStart={<Tags />} onClick={() => setCatsOpen(true)}>{t("manageCats")}</Button>}
             {canEdit && <Button variant="primary" iconStart={<Plus />} disabled={noCats || loading} onClick={() => setDialog({ item: null })}>{t("addItem")}</Button>}
+            {canEdit && <Button variant="secondary" iconStart={<Sparkles />} onClick={() => setPromptOpen(true)}>{t("addWithPrompt")}</Button>}
           </div>
         </div>
 
@@ -258,6 +261,7 @@ export function MenuTab({ view: sectionView }: { view?: string } = {}) {
         cats={dialog?.item && !activeCats.some((c) => c.id === dialog.item!.category_id) ? [...activeCats, ...cats.filter((c) => c.id === dialog.item!.category_id)] : activeCats}
         defaultCategory={current !== "all" ? current : activeCats[0]?.id ?? ""} onSaved={changed} />
       <CategoriesSheet open={catsOpen} onOpenChange={setCatsOpen} cats={cats} items={items} onChanged={changed} />
+      {promptOpen && <PromptAddSheet kind="menu" open onClose={() => setPromptOpen(false)} onDone={changed} />}
       <BulkMenuSheet kind={bulk} onClose={() => setBulk(null)} items={selected} cats={activeCats} onDone={() => { setPicked(new Set()); changed(); }} />
     </>
   );

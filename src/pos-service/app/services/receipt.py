@@ -165,6 +165,18 @@ def upi_pay_uri(db, bill) -> tuple[str, Decimal, str] | None:
     return f"upi://pay?pa={quote(vpa, safe='@')}&pn={name}&am={due}&cu=INR&tn={note}", due, vpa
 
 
+def _udhaar(db, bill) -> dict | None:
+    """The khata facts of a bill on credit (docs/CREDIT_KHATA.md), or None. Never raises: a slip must always print."""
+    if db is None or getattr(bill, "status", "active") != "active":
+        return None
+    try:
+        from app.services import credit
+        info = credit.receipt_info(db, bill)
+        return info if info and info["due"] > 0 else None
+    except Exception:
+        return None
+
+
 def render_receipt_a5(bill: Bill, tz: str, db=None) -> bytes:
     """A5 invoice PDF built purely from the finalized snapshot (reprints never recompute)."""
     v = View(bill)
@@ -277,6 +289,14 @@ def render_receipt_a5(bill: Bill, tz: str, db=None) -> bytes:
         tot.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONTNAME", (0, last), (-1, last), "Helvetica-Bold"),
                                  ("LINEABOVE", (0, last), (-1, last), 0.6, colors.black)]))
         el.append(tot)
+    ud = _udhaar(db, bill)
+    if ud:
+        rows3 = [[f"ON UDHAAR (KHATA){': ' + ud['name'] if ud['name'] else ''}", ""], ["Balance due on this bill", v.amt(ud["due"])],
+                 ["Total udhaar due (all bills)", v.amt(ud["total_due"])]]
+        ut = Table(rows3, colWidths=cw)
+        ut.setStyle(TableStyle([("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                                ("FONTNAME", (0, 1), (-1, -1), "Helvetica-Bold"), ("LINEABOVE", (0, 0), (-1, 0), 0.6, colors.black)]))
+        el += [Spacer(1, 3 * mm), ut]
     doc.build(el)
     return buf.getvalue()
 
@@ -528,6 +548,11 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
             s.pair(f"  Returned to customer ({r.payout_method})", fmt(r.payout_amount), size=7.5)
     if paid < bill.total and getattr(bill, "status", "active") == "active":
         s.pair("Balance due", fmt_inr_ascii(bill.total - paid), size=9.5, bold=True)
+    ud = _udhaar(db, bill)
+    if ud:
+        s.rule(dashed=True, pad=1)
+        s.line("ON UDHAAR (KHATA)" + (f": {ud['name']}" if ud["name"] else ""), 9, True)
+        s.pair("Remaining due (all bills)", fmt_inr_ascii(ud["total_due"]), size=9.5, bold=True)
     s.rule()
     for lbl, amt in _state_tax_rows(db, bill):
         s.pair(lbl, fmt(amt) if amt else "", size=7.5)
