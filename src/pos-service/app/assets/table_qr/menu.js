@@ -323,8 +323,12 @@
     if (!data.items.length) T.showState($("state"), "The menu is being updated", "Please ask the staff for today's dishes.");
     chips.hidden = data.categories.length < 2;
     $("search-wrap").hidden = data.items.length < 6;
-    var marked = data.items.some(function (i) { return i.food_type; });
-    $("foodfilter").hidden = !marked; // only when the dishes carry a veg / non-veg mark
+    // The Veg / Non-veg switch is for a menu that has BOTH kinds. A pure veg (or pure non-veg) place has nothing to switch between, so it
+    // never shows a "Non-veg" choice that would only give an empty list.
+    var hasVeg = data.items.some(function (i) { return i.food_type === "veg"; });
+    var hasNon = data.items.some(function (i) { return i.food_type === "non_veg" || i.food_type === "egg"; });
+    $("foodfilter").hidden = !(hasVeg && hasNon);
+    if (!(hasVeg && hasNon)) foodFilter = "all";
     renderCartBar();
   }
 

@@ -247,3 +247,15 @@ test("guest menu: Veg / Non-veg switch shows only the matching dishes and All br
   await expect(page.getByText("Hara Bhara Kabab")).toBeVisible();
   await expect(page.getByText("Chicken 65")).toBeVisible();
 });
+
+test("guest menu of a pure veg restaurant has no Veg / Non-veg switch (nothing to switch between)", async ({ page, request }) => {
+  const s = await seedIn(request);
+  const r = await request.patch(`${API}/menu/items/${s.itemId}`, { headers: s.auth, data: { food_type: "veg" } }); // the only dish is marked veg
+  expect(r.status(), await r.text()).toBe(200);
+  const t1 = (await links(request, s)).tables.find((t) => t.label === "T1")!;
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(t1.menu_url);
+  await expect(page.getByText("Paneer Tikka")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Show" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Non-veg" })).toBeHidden();
+});
