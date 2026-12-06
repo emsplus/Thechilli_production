@@ -747,6 +747,8 @@ services:
       - SIGNUP_EMAIL_VERIFICATION=${SIGNUP_EMAIL_VERIFICATION:-true}
       - VOICE_PROVIDER=auto
       - DELIVERY_SERVICE_URL=http://delivery-service:8000
+      - DELIVERY_LINK_SECRET=${DELIVERY_LINK_SECRET:?}
+      - DELIVERY_LINK_KID=k0
       - MFA_ENCRYPTION_KEY=${POS_MFA_ENCRYPTION_KEY:?run deploy.sh, it adds POS_MFA_ENCRYPTION_KEY
         to compose/.env}
       - PIN_PEPPER=${POS_PIN_PEPPER:?run deploy.sh, it adds POS_PIN_PEPPER to compose/.env}
@@ -820,6 +822,8 @@ services:
       - SIGNUP_EMAIL_VERIFICATION=${SIGNUP_EMAIL_VERIFICATION:-true}
       - VOICE_PROVIDER=auto
       - DELIVERY_SERVICE_URL=http://delivery-service:8000
+      - DELIVERY_LINK_SECRET=${DELIVERY_LINK_SECRET:?}
+      - DELIVERY_LINK_KID=k0
       - MFA_ENCRYPTION_KEY=${POS_MFA_ENCRYPTION_KEY:?run deploy.sh, it adds POS_MFA_ENCRYPTION_KEY
         to compose/.env}
       - PIN_PEPPER=${POS_PIN_PEPPER:?run deploy.sh, it adds POS_PIN_PEPPER to compose/.env}
