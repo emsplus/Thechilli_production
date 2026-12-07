@@ -36,6 +36,9 @@ test("order with a chosen customer goes on udhaar without asking the customer ag
   expect(box.width).toBeLessThan(700); // a card, not a bar across the page
   await sheet.getByRole("button", { name: "Put on khata" }).click();
   await expect(page.getByText("Put on khata").first()).toBeVisible();
+  // done like a paid ticket: New order is offered, no Cash / Card / UPI left on it
+  await expect(page.getByRole("button", { name: "New order" })).toBeVisible();
+  await expect(page.getByTestId("pay-row")).toHaveCount(0);
 
   const dues = (await (await request.get(`${API}/credit/customers`, { headers: s.auth })).json()) as { name: string; balance: string }[];
   expect(dues.find((d) => d.name === "Zed Debtor")!.balance).not.toBe("0.00");

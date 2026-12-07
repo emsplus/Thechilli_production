@@ -164,8 +164,8 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const picker = pickerFor(false);
   const draft = stage === "draft";
   const canPlace = t.lines.length > 0 && (!tbl || t.tableId !== "");
-  const owing = bill !== null && Number(bill.balance_due) > 0;
-  const canUdhaar = owing && !bill?.on_credit;
+  const owing = bill !== null && Number(bill.balance_due) > 0 && !bill.on_credit; // on udhaar: settled on the khata, the till is done with it
+  const canUdhaar = owing;
   const payTiles = 1 + (payOff.includes("card") ? 0 : 1) + (payOff.includes("upi") ? 0 : 1) + (canUdhaar ? 1 : 0);
   const payCols = payTiles >= 4 ? "grid-cols-4" : payTiles === 3 ? "grid-cols-3" : payTiles === 2 ? "grid-cols-2" : "grid-cols-1";
   const [discountOpen, setDiscountOpen] = useState(false);
