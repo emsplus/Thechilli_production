@@ -41,7 +41,7 @@ test("No request storm: Manage Overview (Today strip) and /cash ask for the cash
   expect(hits.length, `cash-sessions/current requests on /manage: ${hits.length}`).toBeLessThanOrEqual(1);
   // Manage Overview (about 17 reads) now also carries the Today strip (x-report, kot, daily-sales, order-summary, cash drawer):
   // a fixed set, not a loop. A storm would be far above this.
-  expect(all.length, `API requests on /manage in ~3 s: ${all.length}\n${all.map((u) => new URL(u).pathname).join("\n")}`).toBeLessThan(30);
+  expect(all.length, `API requests on /manage in ~3 s: ${all.length}\n${all.map((u) => new URL(u).pathname).join("\n")}`).toBeLessThan(40); // includes the guest-order and guest-request bell reads
   // The Cash page reuses the cached answer (same query, 30 s fresh): no new request when moving between them.
   await page.goto("/cash");
   await expect(page.getByText("No shift open")).toBeVisible();

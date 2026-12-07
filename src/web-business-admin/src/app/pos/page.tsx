@@ -500,18 +500,22 @@ function Counter() {
 
   const cartTotal = pricing.priced?.total ?? (active ? ticketTotal(active, menu.tax) : "0.00");
 
-  return (
-    <div data-pos-root="" className="flex min-w-0 flex-col gap-3 pb-20 md:h-[calc(100dvh-var(--topbar-h)-var(--tabbar-space)-2.25rem)] md:pb-0 lg:h-[calc(100dvh-8.75rem)]">
-      <h1 className="sr-only">Chilli Agent</h1>
-      <ShiftOpenBanner />
+  const openStrip = (
       <div data-open-strip="" className="sticky top-[var(--topbar-h)] z-20 -mx-3 shrink-0 bg-bg px-3 py-1.5 sm:-mx-5 sm:px-5 md:static md:mx-0 md:bg-transparent md:p-0">
         <OpenOrdersStrip orders={chips} activeId={activeId} onSelect={select} onNew={() => void openNew()} onClose={(id) => void closeTicket(id)}
           currency={currency} label="Open orders" />
       </div>
+  );
+  return (
+    <div data-pos-root="" className="flex min-w-0 flex-col gap-3 pb-20 md:h-[calc(100dvh-var(--topbar-h)-var(--tabbar-space)-0.75rem)] md:pb-0 lg:h-[calc(100dvh-7rem)]">
+      <h1 className="sr-only">Chilli Agent</h1>
+      <ShiftOpenBanner />
+      {!wide && openStrip}
 
       <div className="min-h-0 min-w-0 flex-1 md:flex md:gap-4">
-        {/* The overview strip sits above the menu column only, so the order panel keeps its full height. */}
+        {/* The open-orders strip sits above the menu column only, so the order panel runs the full height beside it. */}
         <div className="@container/menucol flex min-h-0 min-w-0 flex-col gap-3 md:h-full md:flex-1">
+        {wide && openStrip}
         {desk && role !== "kitchen" && <div className="hidden min-w-0 @min-[1000px]/menucol:block" data-testid="counter-strip-wrap"><CounterStrip tables={menu.tables} customers={menu.customers} currency={currency} localOrderIds={localOrderIds} onOpenLocal={select} /></div>}
         <MenuPanel className="min-h-0 md:flex-1" cats={menu.cats} items={menu.items} groups={menu.groups} loading={menu.loading || !ready} error={menu.error}
           locked={locked} lockedLabel={activeLabel} currency={currency} qtyByItem={qtyByItem} onAdd={add} onDecrement={decrement}

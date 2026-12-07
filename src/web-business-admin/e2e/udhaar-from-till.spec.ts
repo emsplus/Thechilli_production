@@ -28,13 +28,8 @@ test("order with a chosen customer goes on udhaar without asking the customer ag
   await expect(page.getByTestId("pay-row").getByRole("button", { name: "Card" })).toBeVisible();
   await page.getByTestId("pay-udhaar").click();
 
-  const sheet = page.getByRole("dialog", { name: "Put on udhaar (khata)" });
-  await expect(sheet.getByTestId("udhaar-customer")).toContainText("Zed Debtor");
-  await expect(sheet.getByLabel("Customer name")).toHaveCount(0); // never asked again
-  await expect(sheet.getByLabel("Mobile number")).toHaveCount(0);
-  const box = (await sheet.boundingBox())!;
-  expect(box.width).toBeLessThan(700); // a card, not a bar across the page
-  await sheet.getByRole("button", { name: "Put on khata" }).click();
+  // the customer is already on the order: no sheet, no confirm; it goes straight on the khata
+  await expect(page.getByRole("dialog", { name: "Put on udhaar (khata)" })).toHaveCount(0);
   await expect(page.getByText("Put on khata").first()).toBeVisible();
   // done like a paid ticket: New order is offered, no Cash / Card / UPI left on it
   await expect(page.getByRole("button", { name: "New order" })).toBeVisible();
@@ -61,4 +56,21 @@ test("a restaurant that switched Card off sees no Card tile", async ({ page, req
   const row = page.getByTestId("pay-row");
   await expect(row.getByRole("button", { name: "UPI" })).toBeVisible();
   await expect(row.getByRole("button", { name: "Card" })).toHaveCount(0);
+});
+
+test("no customer on the order: the sheet finds old customers by name and one tap puts the bill on their khata", async ({ page, request }) => {
+  const s = await seedMenu(request, { serviceCharge: null });
+  const mk = await request.post(`${API}/credit/customers`, { headers: s.auth, data: { name: "Zed Debtor", phone: "9876500111" } });
+  expect(mk.ok()).toBeTruthy();
+  await openMenuPos(page, s);
+  await dish(page, "Coke").click();
+  await page.getByRole("button", { name: "Place order" }).click();
+  await page.getByRole("button", { name: "Make bill" }).click();
+  await page.getByTestId("pay-udhaar").click();
+  const sheet = page.getByRole("dialog", { name: "Put on udhaar (khata)" });
+  await sheet.getByLabel("Customer name").fill("zed");
+  await sheet.getByRole("list", { name: "Existing customers" }).getByRole("button", { name: /Zed Debtor/ }).click();
+  await expect(page.getByRole("button", { name: "New order" })).toBeVisible();
+  const dues = (await (await request.get(`${API}/credit/customers`, { headers: s.auth })).json()) as { name: string; balance: string }[];
+  expect(dues.find((d) => d.name === "Zed Debtor")!.balance).not.toBe("0.00");
 });
