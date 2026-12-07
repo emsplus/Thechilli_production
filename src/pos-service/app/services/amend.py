@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.models.credit import BillCredit
 from app.models.core import (
     AuditLog, Bill, BillLine, Category, DiningTable, InventoryItem, MenuItem, MenuVariant, MovementType, Order, Payment,
     PaymentMethod, Refund, Restaurant, StockMovement,
@@ -458,8 +459,10 @@ def decorate(db: Session, bills: list[Bill]) -> list[BillOut]:
     mine = {b.id for b in bills}
     cn_by_bill = {bill_id: num for bill_id, num in db.execute(select(Refund.bill_id, Refund.credit_note_number).where(
         Refund.kind == "amendment", Refund.bill_id.in_({x.amends_bill_id for b in bills for x in [b] if x.amends_bill_id})))}
+    on_credit = set(db.scalars(select(BillCredit.bill_id).where(BillCredit.bill_id.in_(mine))))
     for b in bills:
         o = BillOut.model_validate(b)
+        o.on_credit = b.id in on_credit
         members = by_order.get(b.order_id, [b])
         nums = {x.id: x.invoice_number for x in members}
         o.paid = billing.paid_total(b) - billing.refunded_total(b)

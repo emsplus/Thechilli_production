@@ -324,11 +324,13 @@ class ItemPatch(_MenuMeta):
     # docs/MENU_QUICK_CODES.md: bumps the item to the front of GET /menu/items (favourites first), so it lands on the
     # lowest POS quick-code. Omitted = unchanged.
     is_favorite: bool | None = None
+    # The item's place in the menu (1 = first). Omitted = unchanged, null = no place of its own (after the numbered ones, A-Z).
+    sort_order: int | None = Field(default=None, ge=1, le=100000)
 
     @model_validator(mode="after")
     def _something(self):
         if not self.model_fields_set:
-            raise ValueError("send food_type, description and/or is_favorite")
+            raise ValueError("send food_type, description, is_favorite and/or sort_order")
         return self
 
 
@@ -366,6 +368,7 @@ class ItemOut(ORM):
     @classmethod
     def _active_only(cls, v):  # deactivated variants stay in the DB for history but are never offered
         return [x for x in v if getattr(x, "is_active", True) is not False]
+    sort_order: int | None = None  # the owner's menu order; null = A-Z after the numbered ones
 
 
 class RestaurantOut(ORM):
@@ -399,6 +402,7 @@ class RestaurantOut(ORM):
     slip_width_mm: int = 80  # fallback paper width (58 / 80) used when the outlet has no printer
     slip_width_effective_mm: int | None = None  # the width actually used: from the outlet's printer columns, else slip_width_mm
     require_kot_before_bill: bool = True  # dine-in bills need every item sent to the kitchen first (docs/ORDER_RULES.md)
+    payment_methods_off: list[str] = []  # pay-sheet methods hidden for this restaurant: "card" and/or "upi"
     kitchen_auto_done_minutes: int = 15  # default 15; 0 = off: cooking is marked done by itself this many minutes after the ticket arrived (nobody taps Done)
     kitchen_display_minutes: int = 20  # KOT-only kitchen screen: a ticket stays in the live list this long, then moves to "Earlier tickets" (5-120)
     kitchen_status_mode: KitchenStatusMode = "kot_only"  # docs/KOT_ONLY_KITCHEN.md: kot_only (kitchen taps Done) | track (preparing / ready / served)
@@ -462,6 +466,8 @@ class RestaurantIn(BaseModel):
     kitchen_display_minutes: int | None = Field(default=None, ge=5, le=120)
     # "Cooking done by itself after N minutes" (0 = off, max 180). Omitted = unchanged.
     kitchen_auto_done_minutes: int | None = Field(default=None, ge=0, le=180)
+    # Pay-sheet methods to hide ("card", "upi"); [] shows all. Omitted = unchanged.
+    payment_methods_off: list[Literal["card", "upi"]] | None = None
 
     @field_validator("phone")
     @classmethod
@@ -822,6 +828,7 @@ class BillOut(ORM):
     cashier_name: str | None = None
     paid: Decimal = Decimal(0)
     balance_due: Decimal = Decimal(0)
+    on_credit: bool = False  # the bill was put on a customer's udhaar (khata): it is settled there, not "awaiting payment"
     # Amendments (see services/amend.py). sale_at = the sale's own date/time (kept by replacements);
     # finalized_at = when this record was posted.
     status: str = "active"
@@ -1055,3 +1062,8 @@ class FeatureAccessOut(BaseModel):
 class FeaturesIn(BaseModel):
     """Owner: {"features": {"order.takeaway": false, "reports": true}}. Only codes from GET /restaurant/features."""
     features: dict[str, bool]
+
+
+class ItemOrderIn(BaseModel):
+    """PUT /menu/item-order: the menu in the owner's order, first item first. Items not listed lose their place (A-Z after these)."""
+    item_ids: list[uuid.UUID] = Field(min_length=1, max_length=2000)

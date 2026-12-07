@@ -15,6 +15,7 @@ import { GstSettingsCard } from "./GstSettingsCard";
 import { KitchenTargetCard } from "./KitchenTargetCard";
 import { SlipWidthCard } from "./SlipWidthCard";
 import { KitchenStatusCard } from "./KitchenStatusCard";
+import { PaymentMethodsCard } from "./PaymentMethodsCard";
 import { BusinessTypeCard } from "./BusinessTypeCard";
 import { NotificationsCard } from "./NotificationsCard";
 import { bizCapsOf } from "@/lib/business";
@@ -200,6 +201,7 @@ export function RestaurantTab() {
         </Card>
 
         <KitchenStatusCard />
+        <PaymentMethodsCard />
         <KitchenTargetCard />
         <SlipWidthCard />
         <NotificationsCard />

@@ -9,6 +9,7 @@ import { extras } from "@/lib/extras";
 import { qrMatrix, qrPath } from "@/lib/qr";
 import { uuid } from "@/lib/uuid";
 import { cn } from "@/lib/cn";
+import { usePaymentMethodsOff } from "@/lib/paymentMethods";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { UPI_NATIVE, planPayment, sub, validEntry, type PayLine, type TenderKind } from "./pay-plan";
 
@@ -62,6 +63,8 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
 }) {
   const t = useMsg(MSG);
   const { locale } = useLocale();
+  const off = usePaymentMethodsOff();
+  const kinds = KINDS.filter((k) => !(off as readonly string[]).includes(k.kind));
   const KIND_LABEL: Record<TenderKind, string> = { cash: t("cash"), card: t("card"), upi: t("upi") };
   const [kind, setKind] = useState<TenderKind>(initialKind);
   const [lines, setLines] = useState<PayLine[]>([]);
@@ -119,8 +122,8 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
           </ul>
         )}
 
-        <div role="radiogroup" aria-label={t("method")} className="grid grid-cols-3 gap-2">
-          {KINDS.map((k) => (
+        <div role="radiogroup" aria-label={t("method")} className={cn("grid gap-2", kinds.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+          {kinds.map((k) => (
             <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setEntry(null); }}
               className={cn("flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold", kind === k.kind ? "border-primary bg-primary-soft text-primary-soft-fg" : "border-border bg-surface text-fg-muted hover:bg-surface-2")}>
               <k.icon aria-hidden className="size-5" />{KIND_LABEL[k.kind]}

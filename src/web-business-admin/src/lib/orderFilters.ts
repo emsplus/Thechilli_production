@@ -19,7 +19,7 @@ export const ORDER_FILTERS: { value: OrderFilter; label: string }[] = [
 ];
 
 interface O extends MergeFields { id: string; status: string; created_at?: string | null }
-interface B { status?: string; balance_due: string }
+interface B { status?: string; balance_due: string; on_credit?: boolean }
 
 /** The one chip an order belongs to. */
 export function groupOf(o: O, bill?: B, inKitchen = false): OrderGroup {
@@ -27,7 +27,7 @@ export function groupOf(o: O, bill?: B, inKitchen = false): OrderGroup {
   if (o.status === "cancelled" || bill?.status === "voided") return "cancelled";
   if (o.status === "sent_to_kitchen") return "kitchen";
   if (o.status === "open") return inKitchen ? "kitchen" : "open";
-  if (o.status === "billed") return bill && Number(bill.balance_due) === 0 ? "paid" : "unpaid";
+  if (o.status === "billed") return bill && (Number(bill.balance_due) === 0 || bill.on_credit) ? "paid" : "unpaid";
   return "open";
 }
 /** Kept for callers that ask for a list. */
@@ -52,8 +52,8 @@ export function countOrders<T extends O>(orders: T[], billOf: (o: T) => B | unde
 }
 
 /** A made bill that still has a balance and has not been voided or replaced: the Orders list offers "Take payment" on it. */
-export function billAwaitsPayment(bill: { status?: string; balance_due: string } | undefined | null): boolean {
-  return !!bill && bill.status !== "voided" && bill.status !== "superseded" && Number(bill.balance_due) > 0;
+export function billAwaitsPayment(bill: { status?: string; balance_due: string; on_credit?: boolean } | undefined | null): boolean {
+  return !!bill && !bill.on_credit && bill.status !== "voided" && bill.status !== "superseded" && Number(bill.balance_due) > 0;
 }
 
 /** An order with no bill that is still running (open or in the kitchen): the Orders list offers "Make bill" on it. */

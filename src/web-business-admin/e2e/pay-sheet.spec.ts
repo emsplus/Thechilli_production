@@ -18,7 +18,7 @@ test("one tap: Cash pays exactly the balance due (the original counter flow), wi
   await openPos(page, s.token);
   await toBill(page);
   const row = page.getByTestId("pay-row");
-  await expect(row.getByRole("button")).toHaveCount(3);          // Cash, Card, UPI on one row
+  await expect(row.getByRole("button")).toHaveCount(4);          // Cash, Card, UPI, Udhaar on one row
   await page.getByRole("button", { name: "Pay cash" }).click();
   await expect(page.getByRole("button", { name: "New order" })).toBeVisible();
   await expect(page.getByText(/^Paid .* in cash$/)).toBeVisible();
@@ -82,7 +82,7 @@ test("pay sheet (Other amount / split): card cannot exceed the balance and Confi
   await expect(page.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled();
 });
 
-test("phone counter: cart sheet has no title bar, and Cash / Card / UPI sit on one row", async ({ page, request }) => {
+test("phone counter: cart sheet has no title bar, and Cash / Card / UPI / Udhaar sit on one row", async ({ page, request }) => {
   const s = await seed(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await openPos(page, s.token);
@@ -95,8 +95,8 @@ test("phone counter: cart sheet has no title bar, and Cash / Card / UPI sit on o
   await sheet.getByRole("button", { name: "Place order" }).click();
   await sheet.getByRole("button", { name: "Make bill" }).click();
   const row = sheet.getByTestId("pay-row").getByRole("button");
-  await expect(row).toHaveCount(3);
-  const boxes = await Promise.all([0, 1, 2].map(async (i) => (await row.nth(i).boundingBox())!));
+  await expect(row).toHaveCount(4);
+  const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await row.nth(i).boundingBox())!));
   expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
   for (const b of boxes) expect(b.height).toBeLessThan(72);                                   // labels never wrap onto two lines
   await row.first().click();

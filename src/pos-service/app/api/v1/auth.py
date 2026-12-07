@@ -196,7 +196,8 @@ def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db))
                country=rest.country, currency=rest.currency, currency_symbol=rest.currency_symbol, timezone=rest.timezone,
                tax_word=rest.tax_word, kitchen_target_minutes=rest.kitchen_target_minutes, slip_width_mm=thermal.width_mm_of(db, p.restaurant_id, p.outlet_id, "counter"),
                order_rules={"require_kot_before_bill": rest.require_kot_before_bill, "kitchen_status_mode": rest.kitchen_status_mode,
-                            "kitchen_display_minutes": rest.kitchen_display_minutes})
+                            "kitchen_display_minutes": rest.kitchen_display_minutes,
+                            "payment_methods_off": rest.payment_methods_off})
     out["business_types"], out["capabilities"] = business_type.for_restaurant(db, p.restaurant_id, p.outlet_id)
     out["features"] = feature_access.effective(rest, entitlements.current(p.restaurant_id))
     if p.support:  # platform support session: not a tenant user, read-only, bounded by the token's claims

@@ -16,6 +16,7 @@ from app.schemas.common import (
     ItemActiveIn,
     ItemIn,
     ItemOut,
+    ItemOrderIn,
     ItemPatch,
     SoldOutIn,
     TableIn,
@@ -88,7 +89,7 @@ def list_items(category_id: uuid.UUID | None = None, include_inactive: bool = Fa
     # variants in one query for the whole menu, not one per item (BREAK_BACKEND_REPORT.md P1: 107 statements for 100 items)
     # Favourites first (docs/MENU_QUICK_CODES.md): the POS numeric quick-code is each item's position in this very
     # order, so a favourited item always lands on the lowest, fastest-to-type code.
-    q = q.order_by(MenuItem.is_favorite.desc(), MenuItem.name)
+    q = q.order_by(MenuItem.is_favorite.desc(), MenuItem.sort_order.asc().nulls_last(), MenuItem.name)
     return _items_out(db, p, db.scalars(q.options(selectinload(MenuItem.variants))).all())
 
 
@@ -217,10 +218,33 @@ def patch_item(item_id: uuid.UUID, data: ItemPatch, p: Principal = Depends(requi
     if data.is_favorite is not None and data.is_favorite != item.is_favorite:
         changes["is_favorite"] = {"old": item.is_favorite, "new": data.is_favorite}
         item.is_favorite = data.is_favorite
+    if "sort_order" in data.model_fields_set and data.sort_order != item.sort_order:
+        changes["sort_order"] = {"old": item.sort_order, "new": data.sort_order}
+        item.sort_order = data.sort_order
     if changes:
         audit.record(db, p, "item.update", "menu_item", item.id, changes)
     db.commit()
     return _item_out(db, p, item)
+
+
+@router.put("/menu/item-order")
+def set_item_order(data: ItemOrderIn, p: Principal = Depends(require_perm(P.MENU_MANAGE)), db: Session = Depends(get_db)):
+    """The whole menu in the owner's order (docs/MENU_QUICK_CODES.md): the first id becomes 1, the next 2, and so on; the POS number of a
+    dish is its place in this order. Items of the restaurant that are not listed lose their place and follow, A-Z. All or nothing."""
+    ids = list(dict.fromkeys(data.item_ids))
+    rows = {i.id: i for i in db.scalars(select(MenuItem).where(MenuItem.restaurant_id == p.restaurant_id).with_for_update())}
+    if any(i not in rows for i in ids):
+        raise HTTPException(404, "Item not found")
+    place = {i: n for n, i in enumerate(ids, 1)}
+    changed = 0
+    for it in rows.values():
+        new = place.get(it.id)
+        if it.sort_order != new:
+            it.sort_order, changed = new, changed + 1
+    if changed:
+        audit.record(db, p, "menu.reorder", "menu", None, {"items": len(ids), "changed": changed})
+    db.commit()
+    return {"ordered": len(ids), "changed": changed}
 
 
 def _own_item(db: Session, p: Principal, item_id: uuid.UUID) -> MenuItem:

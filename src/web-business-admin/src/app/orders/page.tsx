@@ -42,7 +42,7 @@ const shortId = (id: string) => id.slice(0, 6).toUpperCase();
 /** Pill status shown to staff: a billed order is "Paid" once its bill has no balance. */
 function pillStatus(o: Order, bill?: Bill): string {
   if (isMergedOrder(o)) return "merged"; // not a cancellation: neutral "Merged"
-  if (o.status === "billed") return bill ? (Number(bill.balance_due) === 0 ? "paid" : "finalized") : "billed";
+  if (o.status === "billed") return bill ? (Number(bill.balance_due) === 0 ? "paid" : bill.on_credit ? "on udhaar" : "finalized") : "billed";
   return o.status;
 }
 
@@ -74,7 +74,7 @@ function OrderCard({ o, bill, table, onCancel, onBill, onPay, onMakeBillNow, onO
             </div>
           </div>
           <div className="flex flex-col items-end gap-1">
-            <StatusPill kind="order" status={pillStatus(o, bill)} />
+            <StatusPill kind="order" status={pillStatus(o, bill)} label={bill?.on_credit && o.status === "billed" && Number(bill.balance_due) > 0 ? "On udhaar" : undefined} />
             {bill?.amends_number && <Badge tone="info"><FilePenLine /><span data-testid="amended-badge">Amended</span></Badge>}
             {asked && <Badge tone="warning"><BellRing /><span data-testid="bill-asked-badge">Bill asked{unread ? " · new" : ""}</span></Badge>}
           </div>
@@ -207,7 +207,7 @@ function BillDialog({ bill, all, where, onClose, onOpen, onChanged, onPay }: { b
             </ul>
             <BillSummary bill={b} hideHeader />
             {b.payments.length > 0 && <p className="text-xs text-fg-muted">Payments: {b.payments.map((p) => `${PAY_LABEL[p.method] ?? p.method} ${formatCurrency(p.amount, b.currency)}`).join(", ")}</p>}
-            {voided ? <Badge tone="neutral">Voided</Badge> : superseded ? <Badge tone="neutral">Superseded</Badge> : Number(b.balance_due) === 0 ? <Badge tone="success">Paid in full</Badge> : <Badge tone="warning">Awaiting payment</Badge>}
+            {voided ? <Badge tone="neutral">Voided</Badge> : superseded ? <Badge tone="neutral">Superseded</Badge> : b.on_credit && Number(b.balance_due) > 0 ? <Badge tone="info">On udhaar (khata)</Badge> : Number(b.balance_due) === 0 ? <Badge tone="success">Paid in full</Badge> : <Badge tone="warning">Awaiting payment</Badge>}
           </div>
         )}
       </Dialog>

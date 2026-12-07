@@ -73,6 +73,8 @@ def update_restaurant(db: Session, p, data) -> Restaurant:
               "bill_amend_days", "allow_negative_stock", "kitchen_target_minutes", "slip_width_mm", "require_kot_before_bill", "kitchen_status_mode", "kitchen_display_minutes", "kitchen_auto_done_minutes"):
         if getattr(data, k) is not None:  # omitted / null = unchanged
             changes[k] = getattr(data, k)
+    if data.payment_methods_off is not None:
+        changes["payment_methods_off_csv"] = ",".join(sorted(set(data.payment_methods_off)))
     # Changing prices_include_tax / GST registration never rewrites issued bills: they keep their own snapshot.
     changed = _diff(r, changes)
     if changed:

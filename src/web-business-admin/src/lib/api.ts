@@ -5,6 +5,7 @@ import type { ManageSummary, Me, RecipeVersion, Role, StaffCreated, StaffInput, 
 import { syncBody, type SyncOpBody } from "./syncBody";
 import type { MenuMetaInput } from "./types";
 import { adoptServerKitchenMode } from "./kitchenStatusMode";
+import { adoptServerPaymentOff } from "./paymentMethods";
 import { BFF_PATH, CSRF_HEADER, HINT_COOKIE, decodeHint, jwtClaims, readCookie, tokenTail, type SessionHint } from "./session-cookie";
 import { deviceHeaders, monoNow, stepUpSecondsLeft, type CounterDevice, type CounterDeviceCreated, type PinStatus, type SignedInDevice, type StepUpGrant } from "./devices";
 import type { VoidResult, CashSession, ChatAttachment, FoodCostReport, CustomerInsights, InsightName, LeakageReport, ProfitLossReport, ReportPdfKind, StaffSalesReport, Expense, ExpenseSummary, BulkCreateResult, BulkItemPayload, CategorySales, ZReportData, ZReportPage, BillPreview, CountryCode, DiscountInput, TaxConfig, TaxKind, Restaurant, AuditPage, CountResult, SystemHealth, Movement, Reconciliation, InventoryItem, ItemConversion, Purchase, PurchaseLine, Recipe, RecipeDraft, Supplier, SupplierEmail, EmailSettings, ReorderPreview, Bill, AmendOptions, AmendPreview, AmendRequest, AmendResult, Category, DiningTable, Kot, ShareLink, MenuItem, Order, OrderType, Payment, PaymentMethod } from "./types";
@@ -346,7 +347,7 @@ export const api = {
   resendVerifyEmail: (email: string) => anonPost<{ detail: string; resend_after_seconds?: number }>("/auth/verify-email/resend", { email }),
   /** Revokes this device's session on the API and clears the session cookies (keepalive: survives the redirect to /login). */
   logout: async () => { const r = await bff("/logout", undefined, { keepalive: true }); if (!r.ok) throw await errorFrom(r); },
-  restaurant: () => request<Restaurant>("/restaurant").then((r) => { adoptServerKitchenMode(r); return r; }),
+  restaurant: () => request<Restaurant>("/restaurant").then((r) => { adoptServerKitchenMode(r); adoptServerPaymentOff(r as { payment_methods_off?: unknown }); return r; }),
   categories: () => request<Category[]>("/menu/categories"),
   items: (categoryId?: string) => request<MenuItem[]>(`/menu/items${categoryId ? `?category_id=${categoryId}` : ""}`),
   createCategory: (name: string) => post<Category>("/menu/categories", { name }),
@@ -514,7 +515,7 @@ export const api = {
   cashSessionsRecent: () => request<CashSession[]>("/cash-sessions?limit=20"),
   openCashSession: (b: { opening_float: string; idempotency_key: string }) => post<CashSession>("/cash-sessions", b),
   closeCashSession: (id: string, b: { counted_cash: string; variance_reason?: string }) => post<CashSession>(`/cash-sessions/${id}/close`, b),
-  me: () => request<Me>("/auth/me").then((m) => { adoptServerKitchenMode(m?.order_rules); return m; }), // the kitchen mode follows the server on every load
+  me: () => request<Me>("/auth/me").then((m) => { adoptServerKitchenMode(m?.order_rules); adoptServerPaymentOff(m?.order_rules); return m; }), // the kitchen mode follows the server on every load
   // ---- Signed-in devices, counter devices, PINs, step-up (pos-service docs/STAFF_PIN_DEVICES_API.md)
   /** Own devices; `all` (everyone) or `userId` (someone else) need devices.manage. X-Device-Id marks `current`. */
   devices: (q: { all?: boolean; userId?: string } = {}) => request<SignedInDevice[]>(`/auth/devices${qs({ all: q.all ? "true" : undefined, user_id: q.userId })}`, withDevice()),
@@ -538,7 +539,7 @@ export const api = {
   features: () => request<import("./types").FeatureAccess[]>("/restaurant/features"),
   /** Owner only: switch granted features on / off. 403 feature_not_entitled when super admin has not granted it; 409 at_least_one_order_type. */
   setFeatures: (features: Record<string, boolean>) => request<import("./types").FeatureAccess[]>("/restaurant/features", { method: "PUT", body: JSON.stringify({ features }) }),
-  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number; payment_methods_off?: ("card" | "upi")[] }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
   /** India GST engine switch (pos-service phase2/gst, owner only). 404/405/501 on servers without it. */
   gstSettings: () => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst"),
   saveGstSettings: (b: { tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> }) => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst", { method: "PUT", body: JSON.stringify(b) }),

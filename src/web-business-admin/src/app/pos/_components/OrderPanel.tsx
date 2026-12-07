@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeftRight, Ban, Banknote, Check, ChefHat, CloudOff, CreditCard, Pause, QrCode, Plus, Printer, ReceiptText, SplitSquareHorizontal, Tag, TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { usePaymentMethodsOff } from "@/lib/paymentMethods";
+import { ArrowLeftRight, Ban, Banknote, Check, ChefHat, CloudOff, CreditCard, HandCoins, Pause, QrCode, Plus, Printer, ReceiptText, SplitSquareHorizontal, Tag, TriangleAlert } from "lucide-react";
 import { EmptyState, Money, SuccessBurst, toast } from "@/components/ui";
 import { Badge, Button } from "@chilli/ui";
 import { EmptyCartIllustration, SuccessCheckIllustration } from "@/components/illustrations";
@@ -130,6 +132,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const { order, bill, prov, kot } = t;
   const [autoPrint, setAutoPrint] = useState(false);
   const [udhaarOpen, setUdhaarOpen] = useState(false);
+  const payOff = usePaymentMethodsOff();
   const [payKind, setPayKind] = useState<TenderKind | null>(null); // pay sheet open with this method preselected
   const [paying, setPaying] = useState<TenderKind | null>(null);
   const payNow = (k: TenderKind) => { setPaying(k); void a.payExact(k).finally(() => setPaying(null)); };
@@ -162,6 +165,9 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const draft = stage === "draft";
   const canPlace = t.lines.length > 0 && (!tbl || t.tableId !== "");
   const owing = bill !== null && Number(bill.balance_due) > 0;
+  const canUdhaar = owing && !bill?.on_credit;
+  const payTiles = 1 + (payOff.includes("card") ? 0 : 1) + (payOff.includes("upi") ? 0 : 1) + (canUdhaar ? 1 : 0);
+  const payCols = payTiles >= 4 ? "grid-cols-4" : payTiles === 3 ? "grid-cols-3" : payTiles === 2 ? "grid-cols-2" : "grid-cols-1";
   const [discountOpen, setDiscountOpen] = useState(false);
   // An open bill (made, nothing paid) still takes a discount; a paid one never does here (a manager corrects it with a credit note).
   const billEditable = billDiscountEditable(bill);
@@ -318,10 +324,11 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
       <OrderActions primary={<div className="space-y-2">
         {discountBar}
         {/* Named for screen readers and voice control: the row is "Pay ₹540.00", each button "Pay cash ₹540.00" (visible text "Cash" stays inside the name). */}
-        <div className="grid grid-cols-3 gap-2" data-testid="pay-row" role="group" aria-label={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""}`.trim()}>
+        <div className={cn("grid gap-2", payCols)} data-testid="pay-row" role="group" aria-label={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""}`.trim()}>
           <Button variant="primary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} loading={busy && paying === "cash"} iconStart={<Banknote />} onClick={() => payNow("cash")} title={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""} in cash`}><span className="sr-only">Pay </span>Cash<span className="sr-only">{bill ? ` ${formatCurrency(bill.balance_due, currency)}` : ""}</span></Button>
-          <Button variant="secondary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} loading={busy && paying === "card"} iconStart={<CreditCard />} onClick={() => payNow("card")} title={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""} by card`}><span className="sr-only">Pay </span>Card<span className="sr-only">{bill ? ` ${formatCurrency(bill.balance_due, currency)}` : ""}</span></Button>
-          <Button variant="secondary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} iconStart={<QrCode />} onClick={() => setPayKind("upi")} title={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""} by UPI: shows the restaurant's UPI QR to scan`}><span className="sr-only">Pay </span>UPI<span className="sr-only">{bill ? ` ${formatCurrency(bill.balance_due, currency)}` : ""}</span></Button>
+          {!payOff.includes("card") && <Button variant="secondary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} loading={busy && paying === "card"} iconStart={<CreditCard />} onClick={() => payNow("card")} title={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""} by card`}><span className="sr-only">Pay </span>Card<span className="sr-only">{bill ? ` ${formatCurrency(bill.balance_due, currency)}` : ""}</span></Button>}
+          {!payOff.includes("upi") && <Button variant="secondary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} iconStart={<QrCode />} onClick={() => setPayKind("upi")} title={`Pay ${bill ? formatCurrency(bill.balance_due, currency) : ""} by UPI: shows the restaurant's UPI QR to scan`}><span className="sr-only">Pay </span>UPI<span className="sr-only">{bill ? ` ${formatCurrency(bill.balance_due, currency)}` : ""}</span></Button>}
+          {canUdhaar && <Button variant="secondary" size="pay" className="min-w-0 whitespace-nowrap px-2" disabled={busy} iconStart={<HandCoins />} onClick={() => setUdhaarOpen(true)} data-testid="pay-udhaar" title="Put this bill on udhaar (khata)">Udhaar</Button>}
         </div>
         <button type="button" disabled={busy} onClick={() => setPayKind("cash")} data-testid="pay-other" aria-haspopup="dialog"
           className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-primary hover:bg-surface-2 disabled:opacity-50">
@@ -409,7 +416,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
       {bill && payKind && (
         <PaySheet key={`${bill.id}:${bill.balance_due}`} open balance={bill.balance_due} currency={currency} initialKind={payKind} payeeName={bill.seller_name} busy={busy}
           onClose={() => setPayKind(null)}
-          onUdhaar={bill.balance_due && Number(bill.balance_due) > 0 ? () => setUdhaarOpen(true) : undefined}
+          onUdhaar={bill.balance_due && Number(bill.balance_due) > 0 && !bill.on_credit ? () => setUdhaarOpen(true) : undefined}
           onPay={async (lines) => { if (await a.payLines(lines)) setPayKind(null); }} />
       )}
       {bill && udhaarOpen && (

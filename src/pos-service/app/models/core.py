@@ -165,6 +165,12 @@ class Restaurant(Base, TimestampMixin):
     # Nobody in the kitchen to tap Done: a ticket finishes by itself this many minutes after it arrived (0 = off, the default; max 180).
     # KOT-only: marked Done; Track: marked Ready. Applied lazily whenever tickets are read (kitchen.auto_finish).
     kitchen_auto_done_minutes: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
+    # Pay-sheet methods this restaurant does not take (comma list of "card", "upi"; cash is always on). Hidden in the POS only.
+    payment_methods_off_csv: Mapped[str] = mapped_column(String(20), default="", server_default="")
+
+    @property
+    def payment_methods_off(self) -> list[str]:
+        return [x for x in (self.payment_methods_off_csv or "").split(",") if x]
 
     @property
     def tax_number_label(self) -> str:
@@ -366,6 +372,8 @@ class MenuItem(Base, TimestampMixin):
     # Quick POS numeric codes (docs/MENU_QUICK_CODES.md): GET /menu/items sorts favourites first, so they land on the
     # lowest, fastest-to-type codes. Owner/manager toggled (menu.manage); not shown to guests, not printed anywhere.
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The owner's own menu order (1, 2, 3...); items without one follow, A-Z. Favourites still come first (docs/MENU_QUICK_CODES.md).
+    sort_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     variants: Mapped[list["MenuVariant"]] = relationship(back_populates="item", cascade="all, delete-orphan")
 
     @property

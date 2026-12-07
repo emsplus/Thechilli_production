@@ -158,3 +158,19 @@ def test_bill_slip_says_udhaar_and_the_remaining_due(shop, monkeypatch):
             pdf = receipt.render_receipt(bill, "Asia/Kolkata", size, db)
             assert b"UDHAAR" in pdf, size
         assert credit.receipt_info(db, db.get(Bill, uuid.UUID(_bill(c, h, item)["id"]))) is None
+
+
+def test_a_khata_bill_says_on_credit_and_a_restaurant_can_switch_card_off(shop):
+    c, h, item = shop
+    bill = _bill(c, h, item)
+    assert c.get(f"/api/v1/bills/{bill['id']}", headers=h).json()["on_credit"] is False
+    assert c.post(f"/api/v1/credit/bills/{bill['id']}", headers=h, json={"name": "Ramesh", "phone": "9876543210"}).status_code == 200
+    assert c.get(f"/api/v1/bills/{bill['id']}", headers=h).json()["on_credit"] is True
+    # card off: the restaurant and /auth/me carry it; an empty list turns it back on
+    r = c.get("/api/v1/restaurant", headers=h).json()
+    assert r["payment_methods_off"] == []
+    body = {"name": r["name"], "trn": r["trn"], "address": r.get("address"), "payment_methods_off": ["card"]}
+    assert c.put("/api/v1/restaurant", headers=h, json=body).json()["payment_methods_off"] == ["card"]
+    assert c.get("/api/v1/auth/me", headers=h).json()["order_rules"]["payment_methods_off"] == ["card"]
+    assert c.put("/api/v1/restaurant", headers=h, json={**body, "payment_methods_off": []}).json()["payment_methods_off"] == []
+    assert c.put("/api/v1/restaurant", headers=h, json={**body, "payment_methods_off": ["cash"]}).status_code == 422

@@ -62,9 +62,11 @@ export interface MenuItem { id: string; category_id: string; name: string; price
   /** FSSAI mark (veg | non_veg | egg; null = not marked) and a one-line description (<= 280 chars). Absent on older servers. */
   description?: string | null; is_veg?: boolean | null; food_type?: string | null;
   /** POS quick-code (docs/MENU_QUICK_CODES.md): favourites sort first in GET /menu/items, landing on the lowest code. Absent on older servers = false. */
-  is_favorite?: boolean }
+  is_favorite?: boolean;
+  /** The owner's own menu order (1 = first); null/absent = A-Z after the numbered ones. */
+  sort_order?: number | null }
 /** food_type / description / is_favorite on create / update / PATCH: omitted = unchanged, null clears food_type/description. */
-export interface MenuMetaInput { food_type?: "veg" | "non_veg" | "egg" | null; description?: string | null; is_favorite?: boolean }
+export interface MenuMetaInput { food_type?: "veg" | "non_veg" | "egg" | null; description?: string | null; is_favorite?: boolean; sort_order?: number | null }
 export interface DiningTable { id: string; label: string; seats: number; area: OrderType; is_active?: boolean }
 export interface OrderLine { id: string; item_id: string; item_name: string; unit_price: string; quantity: number; note: string | null; variant_id?: string | null }
 export interface Order { id: string; client_uuid: string; order_type: OrderType; table_id: string | null; customer_id?: string | null; status: string; lines: OrderLine[]; subtotal: string; cancel_reason?: string | null; cancelled_at?: string | null;
@@ -99,7 +101,7 @@ export interface Bill {
   service_charge_amount?: string; service_charge_percent?: string; tax_breakdown?: TaxBreakdownRow[] | null;
   /** India GST engine: total = subtotal + tax + round_off. */ round_off?: string;
   lines: { id?: string; item_id?: string | null; description: string; quantity: number; unit_price: string; line_total: string; tax_code?: string | null; tax_rate_percent?: string | null; net_amount?: string | null; vat_amount?: string | null; gross_amount?: string | null }[];
-  payments: Payment[]; refunds: Refund[]; paid: string; balance_due: string;
+  payments: Payment[]; refunds: Refund[]; paid: string; balance_due: string; /** put on a customer's udhaar (khata): settled there, not awaiting payment */ on_credit?: boolean;
   customer_name?: string | null; customer_phone?: string | null; table_label?: string | null; order_type?: string | null; cashier_name?: string | null;
   /** Amendments: the bill's own date (a replacement keeps the original's) vs when the record was posted. */
   status?: "active" | "superseded" | "voided"; sale_at?: string | null; finalized_at?: string | null; amended_at?: string | null; amend_reason?: string | null;
@@ -241,7 +243,7 @@ export type Role = "owner" | "manager" | "cashier" | "waiter" | "kitchen";
 export interface Me { id: string; /** Optional for staff added by phone or username. */ email: string | null; phone?: string | null; username?: string | null;
   /** The restaurant's sign-in code (restaurant code + phone / username + password) and name. */ restaurant_code?: string | null; restaurant_name?: string | null;
   /** The password was a one-time password: ask for a new one. */ must_change_password?: boolean; full_name: string; role: Role; is_active: boolean;
-  /** Restaurant rules (pos-service docs/ORDER_RULES.md): a dine-in order needs its kitchen ticket before the bill. Absent = true. */ order_rules?: { require_kot_before_bill?: boolean; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number } | null; /** Effective permissions from the server (pos-service app/core/permissions.py). UIs gate on these, not on role names. */ permissions?: string[];
+  /** Restaurant rules (pos-service docs/ORDER_RULES.md): a dine-in order needs its kitchen ticket before the bill. Absent = true. */ order_rules?: { require_kot_before_bill?: boolean; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; payment_methods_off?: ("card" | "upi")[] } | null; /** Effective permissions from the server (pos-service app/core/permissions.py). UIs gate on these, not on role names. */ permissions?: string[];
   /** Tenant entitlements from platform-core via pos-service (null/absent when enforcement is off). Absent feature code = allowed. */
   entitlements?: { status?: string; plan?: { code: string; name: string } | null; outlet_limit?: number | null; features?: Record<string, { enabled: boolean; limit: number | null }>; version?: string; source?: string; warning?: string | null } | null;
   entitlement_warning?: string | null; read_only?: boolean;

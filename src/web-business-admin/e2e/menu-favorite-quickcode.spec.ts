@@ -68,3 +68,24 @@ test("digits typed into the search box never add a dish by mistake", async ({ pa
   await search.type("01"); // Momos's own code, typed as a SEARCH query -- must not add it
   await expect(page.getByRole("button", { name: /^Momos,.*1 in order/ })).toHaveCount(0);
 });
+
+test("the owner's menu order decides the POS cards and quick-codes; the Position box in the dish form sets it", async ({ page, request }) => {
+  const s = await seedThree(request);
+  // owner order: Zebra Cola = 1, Momos = 2 (Aata Roti has no place: after them)
+  const put = await request.put(`${API}/menu/item-order`, { headers: s.auth, data: { item_ids: [s.items["Zebra Cola"].id, s.items["Momos"].id] } });
+  expect(put.status(), await put.text()).toBe(200);
+  await openPos(page, s.token, s.refresh);
+  const cards = await page.getByTestId("menu-grid").locator("h3").allTextContents();
+  expect(cards.map((n) => n.replace(/^\d+\s*/, "")).slice(0, 3)).toEqual(["Zebra Cola", "Momos", "Aata Roti"]);
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("0");
+  await page.keyboard.press("2");
+  await expect(page.getByRole("button", { name: /^Momos,.*1 in order/ })).toBeVisible(); // code 02 = second in the owner's order
+
+  // the dish form: Aata Roti -> position 1
+  await openAs(page, s.token, "/manage?tab=menu", s.refresh);
+  await page.getByRole("button", { name: "Edit Aata Roti" }).first().click();
+  await page.getByTestId("item-position").fill("1");
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect.poll(async () => ((await (await request.get(`${API}/menu/items`, { headers: s.auth })).json()) as { name: string }[]).map((i) => i.name)).toEqual(["Aata Roti", "Zebra Cola", "Momos"]);
+});

@@ -9,6 +9,15 @@ const bills: Record<string, { status?: string; balance_due: string }> = {
 };
 const billOf = (x: { id: string }) => bills[x.id];
 
+describe("udhaar (khata) bills", () => {
+  it("a bill put on khata is settled there: Paid chip, no Take payment", () => {
+    const credit = { balance_due: "120.00", on_credit: true };
+    expect(groupOf(o("u1", "billed", 1), credit)).toBe("paid");
+    expect(billAwaitsPayment(credit)).toBe(false);
+    expect(billAwaitsPayment({ balance_due: "120.00" })).toBe(true);
+  });
+});
+
 describe("orders filter chips", () => {
   it("every order is in exactly one chip", () => {
     expect(orders.map((x) => groupOf(x, billOf(x)))).toEqual(["paid", "cancelled", "open", "kitchen", "unpaid", "cancelled", "paid", "merged", "merged"]);

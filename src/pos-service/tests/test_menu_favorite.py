@@ -78,3 +78,24 @@ def test_put_update_can_also_change_favorite(shop):
     item = _item(c, owner_h, cat, "Dish", favorite=True)
     r = c.put(f"/api/v1/menu/items/{item['id']}", headers=owner_h, json={"category_id": cat, "name": "Dish", "price": "100.00", "variants": [], "is_favorite": False})
     assert r.status_code == 200 and r.json()["is_favorite"] is False
+
+
+def test_owner_menu_order_sets_the_pos_numbers_and_favourites_still_come_first(shop):
+    """sort_order (1, 2, 3...) overrides A-Z; items without a place follow A-Z; favourites stay in front."""
+    c, h = shop
+    cat = _category(c, h)
+    ids = {n: _item(c, h, cat, n)["id"] for n in ("Apple", "Banana", "Cherry", "Date")}
+    names = lambda: [i["name"] for i in c.get("/api/v1/menu/items", headers=h).json()]
+    assert names() == ["Apple", "Banana", "Cherry", "Date"]
+    r = c.put("/api/v1/menu/item-order", headers=h, json={"item_ids": [ids["Date"], ids["Cherry"], ids["Banana"]]})
+    assert r.status_code == 200 and r.json() == {"ordered": 3, "changed": 3}, r.text
+    assert names() == ["Date", "Cherry", "Banana", "Apple"]                    # Apple has no place: after the numbered ones
+    assert [i["sort_order"] for i in c.get("/api/v1/menu/items", headers=h).json()] == [1, 2, 3, None]
+    assert c.patch(f"/api/v1/menu/items/{ids['Apple']}", headers=h, json={"is_favorite": True}).status_code == 200
+    assert names()[0] == "Apple"                                               # a favourite is still first
+    r = c.patch(f"/api/v1/menu/items/{ids['Banana']}", headers=h, json={"sort_order": 1})
+    assert r.status_code == 200 and r.json()["sort_order"] == 1
+    assert names()[1:3] == ["Banana", "Date"]                                  # tie on 1: A-Z decides
+    assert c.patch(f"/api/v1/menu/items/{ids['Banana']}", headers=h, json={"sort_order": None}).json()["sort_order"] is None
+    assert c.put("/api/v1/menu/item-order", headers=h, json={"item_ids": [str(uuid.uuid4())]}).status_code == 404
+    assert c.put("/api/v1/menu/item-order", headers=h, json={"item_ids": []}).status_code == 422

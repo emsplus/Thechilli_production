@@ -31,6 +31,7 @@ const makeSchema = (t: (k: string) => string) => z.object({
   price: z.string().regex(MONEY, t("priceFormat")).regex(PRICE, t("priceTooBig")),
   food: z.enum(["none", "veg", "nonveg", "egg"]),
   favorite: z.boolean(),
+  position: z.string().regex(/^\d{0,5}$/, t("positionFormat")),
   description: z.string().refine((v) => cleanDescription(v).length <= DESCRIPTION_MAX, t("descriptionMax").replace("{max}", String(DESCRIPTION_MAX))),
   variants: z.array(z.object({
     variant_id: z.string().optional(), // existing variant (kept/edited); absent = new. Not "id": useFieldArray owns that key.
@@ -66,7 +67,7 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
   const [recipeBase, setRecipeBase] = useState("[]"); // the recipe as loaded: saved again only when it changed
   const [ext, setExt] = useItemExtras(open, item);
   const [gst, setGst] = useState(""); // "" = restaurant default (not sent) // modifier groups + combo parts (hidden on servers without them)
-  const f = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { category_id: "", name: "", price: "", food: "none", favorite: false, description: "", variants: [] } });
+  const f = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { category_id: "", name: "", price: "", food: "none", favorite: false, position: "", description: "", variants: [] } });
   const { fields, append, remove } = useFieldArray({ control: f.control, name: "variants" });
   const { errors, isSubmitting } = f.formState;
   const watchedName = useWatch({ control: f.control, name: "name" });
@@ -80,8 +81,8 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
   useEffect(() => {
     if (!open) return;
     f.reset(item
-      ? { category_id: item.category_id, name: item.name, price: item.price, food: vegOf(item) ?? "none", favorite: item.is_favorite ?? false, description: item.description ?? "", variants: item.variants.map((v) => ({ variant_id: v.id, name: v.name, price_delta: v.price_delta })) }
-      : { category_id: defaultCategory, name: "", price: "", food: "none", favorite: false, description: "", variants: [] });
+      ? { category_id: item.category_id, name: item.name, price: item.price, food: vegOf(item) ?? "none", favorite: item.is_favorite ?? false, position: item.sort_order ? String(item.sort_order) : "", description: item.description ?? "", variants: item.variants.map((v) => ({ variant_id: v.id, name: v.name, price_delta: v.price_delta })) }
+      : { category_id: defaultCategory, name: "", price: "", food: "none", favorite: false, position: "", description: "", variants: [] });
     void Promise.resolve().then(() => { setPhoto(EMPTY_PHOTO); setGst(item?.gst_rate_code ?? ""); });
   }, [open, item, defaultCategory, f]);
 
@@ -122,6 +123,11 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
     if (inv && inv.length > 0 && recipeKey(recipe) !== recipeBase && filledRows(recipe).length > 0) {
       try { await api.saveRecipe({ menu_item_id: saved.id, ingredients: filledRows(recipe).map((r) => ({ item_id: r.item_id, quantity: r.quantity.trim(), unit: r.unit })) }); }
       catch (e) { recipeFailed = e instanceof ApiError ? e.message : t("recipeSaveFail"); }
+    }
+    // The item's place in the menu (POS number): saved on its own, so a failure never loses the dish itself.
+    const wantPos = d.position.trim() === "" ? null : Number(d.position);
+    if (wantPos !== (item?.sort_order ?? null)) {
+      try { await api.patchItemMeta(saved.id, { sort_order: wantPos }); } catch (e) { toast.error(`${body.name} was saved, but its menu position was not: ${e instanceof ApiError ? e.message : t("saveFail")}`); }
     }
     const extrasFailed = await saveItemExtras(saved.id, ext);
     if (extrasFailed) toast.error(`${body.name} was saved, but its modifier groups or combo parts were not: ${extrasFailed}`);
@@ -164,6 +170,8 @@ export function ItemDialog({ open, onOpenChange, item, cats, defaultCategory, on
           <span>{t("favorite")}</span>
         </label>
         <p className="-mt-2 text-xs text-fg-muted">{t("favoriteHint")}</p>
+        <Input label={t("position")} inputMode="numeric" autoComplete="off" placeholder="1, 2, 3…" data-testid="item-position" error={errors.position?.message}
+          hint={t("positionHint")} {...f.register("position")} />
         <Textarea label={t("description")} rows={2} placeholder={t("descriptionPh")} autoComplete="off" error={errors.description?.message}
           hint={t("descriptionHint", { n: cleanDescription(watchedDesc).length, max: DESCRIPTION_MAX })} {...f.register("description")} />
         <Select label={t("category")} error={errors.category_id?.message} {...f.register("category_id")}>

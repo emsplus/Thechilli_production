@@ -17,7 +17,7 @@ export const tablesForType = (tables: DiningTable[], type: OrderType): DiningTab
   (type === "indoor" || type === "outdoor" ? tables.filter((x) => x.area === type) : tables);
 
 export function stageOf(t: Ticket): Stage {
-  if (t.prov || (t.bill && Number(t.bill.balance_due) === 0)) return "paid";
+  if (t.prov || (t.bill && (Number(t.bill.balance_due) === 0 || t.bill.on_credit))) return "paid";
   if (t.bill) return "billed";
   if (t.kot !== null) return "kitchen";
   if (t.order) return "placed";

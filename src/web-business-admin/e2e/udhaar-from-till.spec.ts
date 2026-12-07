@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { API, openMenuPos, openPaySheet, seedMenu } from "./helpers";
+import { API, openMenuPos, seedMenu } from "./helpers";
 
 // Udhaar from the till: the customer chosen on the order is NOT asked for again, khata customers sit first in the picker with what
 // they owe, the udhaar sheet is a card (not a bar across the page), and the bill slip says ON UDHAAR with the remaining due.
@@ -24,8 +24,9 @@ test("order with a chosen customer goes on udhaar without asking the customer ag
   await dlg.getByRole("button", { name: /Zed Debtor/ }).click();
   await page.getByRole("button", { name: "Place order" }).click();
   await page.getByRole("button", { name: "Make bill" }).click();
-  await openPaySheet(page);
-  await page.getByRole("button", { name: "Put on udhaar (khata)" }).click();
+  // Udhaar is a tile beside Cash / Card / UPI, not hidden inside the pay sheet
+  await expect(page.getByTestId("pay-row").getByRole("button", { name: "Card" })).toBeVisible();
+  await page.getByTestId("pay-udhaar").click();
 
   const sheet = page.getByRole("dialog", { name: "Put on udhaar (khata)" });
   await expect(sheet.getByTestId("udhaar-customer")).toContainText("Zed Debtor");
@@ -39,4 +40,22 @@ test("order with a chosen customer goes on udhaar without asking the customer ag
   const dues = (await (await request.get(`${API}/credit/customers`, { headers: s.auth })).json()) as { name: string; balance: string }[];
   expect(dues.find((d) => d.name === "Zed Debtor")!.balance).not.toBe("0.00");
   expect(dues.map((d) => d.name)).not.toContain("Amar Plain");
+
+  // the bill is settled on the khata: Orders shows it as paid, never under "Awaiting payment"
+  await page.goto("/orders");
+  await expect(page.getByRole("radio", { name: /^Awaiting payment/ })).toContainText("0");
+});
+
+test("a restaurant that switched Card off sees no Card tile", async ({ page, request }) => {
+  const s = await seedMenu(request, { serviceCharge: null });
+  const r = (await (await request.get(`${API}/restaurant`, { headers: s.auth })).json()) as { name: string; trn: string | null; address?: string | null };
+  const up = await request.put(`${API}/restaurant`, { headers: s.auth, data: { name: r.name, trn: r.trn, address: r.address ?? null, payment_methods_off: ["card"] } });
+  expect(up.ok()).toBeTruthy();
+  await openMenuPos(page, s);
+  await dish(page, "Coke").click();
+  await page.getByRole("button", { name: "Place order" }).click();
+  await page.getByRole("button", { name: "Make bill" }).click();
+  const row = page.getByTestId("pay-row");
+  await expect(row.getByRole("button", { name: "UPI" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Card" })).toHaveCount(0);
 });
