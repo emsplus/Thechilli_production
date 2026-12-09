@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { HINT_COOKIE } from "@/lib/session-cookie";
+import { isKnownRoute } from "@/components/shell/routes";
 import { apiOrigin, contentSecurityPolicy, hsts, newNonce, originOf } from "@/lib/security-headers";
 
 /**
@@ -8,6 +10,12 @@ import { apiOrigin, contentSecurityPolicy, hsts, newNonce, originOf } from "@/li
  * `next dev` keeps no CSP (React's dev tooling needs eval and inline styles), as before.
  */
 export function proxy(req: NextRequest) {
+  // Signed out (no session marker cookie) on "/" or an app screen: straight to /login, so the panel never flashes first.
+  const { pathname } = req.nextUrl;
+  const open = ["/login", "/register", "/forgot-password", "/reset-password", "/staff-login", "/accept-invite"]; // public screens: never redirected
+  if (!req.cookies.get(HINT_COOKIE)?.value && isKnownRoute(pathname) && !open.includes(pathname.replace(/\/+$/, ""))) {
+    return NextResponse.redirect(new URL("/login", req.url));
+  }
   if (process.env.NODE_ENV === "development") return NextResponse.next();
   const nonce = newNonce();
   const https = (req.headers.get("x-forwarded-proto")?.split(",")[0].trim() || req.nextUrl.protocol.replace(/:$/, "")) === "https";
