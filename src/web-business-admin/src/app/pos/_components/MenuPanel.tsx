@@ -75,8 +75,10 @@ const MenuTile = memo(function MenuTile({ item, category, qty, disabled, soldOut
         name={item.name} price={def ? sumMoney([item.price, def.price_delta]) : item.price} currency={currency} category={category} imageUrl={mediaUrl(item.thumb_url ?? item.image_url)}
         meta={hasVariants ? item.variants.map((v) => v.name).join(" · ") : undefined} foodType={vegOf(item)} description={item.description} qty={qty} disabled={disabled} soldOut={soldOut} code={code}
         onAdd={(e: MouseEvent<HTMLButtonElement>) => onPick(item, e.currentTarget)}
-        onIncrement={choices ? undefined : (e) => onInc(item, e.currentTarget)}
-        onDecrement={choices ? undefined : () => onDec(item)}
+        // Every dish with something in the cart gets the - n + stepper. For a dish with sizes / options "+" goes the same way as Add (the
+        // chooser opens) and "-" takes one off its newest line.
+        onIncrement={(e) => (choices ? onPick(item, e.currentTarget) : onInc(item, e.currentTarget))}
+        onDecrement={() => onDec(item)}
       />
     </div>
   );

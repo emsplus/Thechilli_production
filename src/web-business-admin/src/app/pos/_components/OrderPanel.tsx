@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { usePaymentMethodsOff } from "@/lib/paymentMethods";
 import { ArrowLeftRight, Ban, Banknote, Check, ChefHat, CloudOff, CreditCard, HandCoins, Pause, QrCode, Plus, Printer, ReceiptText, SplitSquareHorizontal, Tag, TriangleAlert } from "lucide-react";
@@ -193,6 +193,15 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
   const count = t.lines.reduce((n, l) => n + l.qty, 0);
   const more = t.more ?? [];
   const pendingMore = more.length > 0;
+  // A dish just added must be seen without scrolling: when the number of dishes grows, bring the end of the list (the new dish) into view.
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const dishCount = count + more.reduce((n, l) => n + l.qty, 0);
+  const lastCount = useRef<{ id: string; n: number }>({ id: t.id, n: dishCount });
+  useEffect(() => {
+    const prev = lastCount.current;
+    lastCount.current = { id: t.id, n: dishCount };
+    if (prev.id === t.id && dishCount > prev.n) endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [t.id, dishCount]);
 
   const showOrderLine = !!order && !bill && stage !== "paid";
   const showTableHint = draft && tbl && t.tableId === "" && t.lines.length > 0;
@@ -412,6 +421,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
             </OrderItemList>
           </div>
         )}
+        <div ref={endRef} aria-hidden className="h-px" />
       </OrderSummaryPanel>
       {bill && payKind && (
         <PaySheet key={`${bill.id}:${bill.balance_due}`} open balance={bill.balance_due} currency={currency} initialKind={payKind} payeeName={bill.seller_name} busy={busy}

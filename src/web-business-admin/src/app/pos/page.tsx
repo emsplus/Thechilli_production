@@ -15,6 +15,7 @@ import { flyToCart } from "@/lib/fly-to-cart";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useSyncStatus } from "@/lib/useSyncStatus";
 import { isAdminRole, useCan, useRole } from "@/lib/useRole";
+import { allowedType } from "@/lib/business";
 import { discountLimitFor } from "./_components/discountPreview";
 import type { DiscountInput, MenuItem, Order, OrderType } from "@/lib/types";
 import { CounterStrip } from "./_components/CounterStrip";
@@ -91,7 +92,17 @@ function Counter() {
   const active = tickets.find((t) => t.id === activeId) ?? null;
   // Discounts: owner / manager unlimited, cashier up to the restaurant's limit (the server enforces it too); waiters and kitchen cannot.
   // The gate is the permission itself (bills.discount, cap unless bills.discount.over_limit), not the role name: custom roles count.
-  const { can, feature } = useCan();
+  const { can, feature, biz, ready: capsReady } = useCan();
+  // A fresh, empty ticket starts as Takeaway. When the restaurant has Takeaway switched off (or any other type), move such tickets to the
+  // first type it does run, so a refresh no longer shows the switched-off type until the staff tap another one.
+  useEffect(() => {
+    if (!capsReady || !ready) return;
+    for (const t of tickets) {
+      if (t.order || t.bill || t.lines.length || t.more?.length || biz.order_types.includes(t.type)) continue;
+      const to = allowedType("indoor", biz);
+      if (to !== t.type) patch(t.id, (x) => ({ ...x, type: to, tableId: to === "indoor" || to === "outdoor" ? x.tableId : "" }));
+    }
+  }, [capsReady, ready, biz, tickets, patch]);
   const canDiscount = can("bills.discount") && feature("billing.discount"); // permission AND the Features switch (super admin grant + owner)
   const discountLimit = discountLimitFor(can, menu.tax?.max_cashier_discount_percent);
   const pricing = usePricing(active, menu.tax, { online, canPreview: can("bills.finalize"), offers: menu.offers });
@@ -149,7 +160,9 @@ function Counter() {
     const id = activeRef.current;
     const t = id ? get(id) : undefined;
     if (!id || !t || isBusy(id) || (t.order && !canAddMore(t))) return;
-    patch(id, (x) => (x.order ? { ...x, more: changeLine(x.more ?? [], cartKey(item, null), -1) } : { ...x, lines: changeLine(x.lines, cartKey(item, null), -1) }));
+    // The dish's newest line in the cart (a dish with sizes / options can have several lines): one off that line.
+    const newest = (ls: Ticket["lines"]) => { for (let i = ls.length - 1; i >= 0; i--) if (ls[i].item.id === item.id) return ls[i].key; return cartKey(item, null); };
+    patch(id, (x) => (x.order ? { ...x, more: changeLine(x.more ?? [], newest(x.more ?? []), -1) } : { ...x, lines: changeLine(x.lines, newest(x.lines), -1) }));
   }, [activeRef, get, patch, isBusy]);
 
   /** Voice / typed order confirmed by staff: lines go through the same cart reducer as a tap on a dish. */
