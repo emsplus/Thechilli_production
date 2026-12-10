@@ -78,7 +78,7 @@ describe("sidebar: only Chilli Agent, Orders, Kitchen, Inventory and Manage", ()
 describe("the Manage panel lists every screen that left the sidebar, once", () => {
   it("lists the groups in order: Overview, Operations, Set up", () => {
     expect(MANAGE_ENTRIES.map((e) => e.label)).toEqual(["Overview", "Reservations", "Customers", "Udhaar / Khata", "Customers", "Reports", "Cash drawer", "End of day", "Aggregators",
-      "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "System"]);
+      "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "Order history", "System"]);
     expect(MANAGE_ENTRIES.map((e) => e.group).filter((g, i, a) => a.indexOf(g) === i)).toEqual(["main", "operations", "setup"]);
     expect(MANAGE_GROUP_LABEL).toEqual({ main: null, operations: "Operations", setup: "Set up" });
   });
@@ -121,7 +121,7 @@ describe("the Manage panel lists every screen that left the sidebar, once", () =
     for (const no of ["Reservations", "End of day", "Menu", "Staff", "Inventory", "System"]) expect(l).not.toContain(no);
   });
   it("lists the original sections in order", () => {
-    expect(MANAGE_TABS.map((t) => t.label)).toEqual(["Overview", "Customers", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "System"]);
+    expect(MANAGE_TABS.map((t) => t.label)).toEqual(["Overview", "Customers", "Menu", "Tables", "Reviews", "Recipes", "Inventory", "Suppliers & Purchases", "Staff", "Restaurant", "Billing", "Features", "Printers", "Devices", "Delivery", "Dispatch", "Online payments", "Finance / Reconciliation", "Order history", "System"]);
   });
   it("maps routes and old tab names to the entry that holds them", () => {
     expect(manageTabFor("/manage", "menu")?.label).toBe("Menu");
@@ -141,7 +141,7 @@ describe("the Manage panel lists every screen that left the sidebar, once", () =
   });
   it("keeps the panel's old gating for the tabs: Tables / Delivery by business type, Reviews / Delivery / Billing by permission, the rest always (owner / manager)", () => {
     const t = visibleManageTabs("owner", { can: (p) => !["reports.view", "delivery.manage", "billing.view", "system.view", "inventory.manage"].includes(p), feature: (c) => c !== "inventory", has: (c) => c !== "tables" }).map((x) => x.label);
-    expect(t).toEqual(["Overview", "Customers", "Menu", "Recipes", "Inventory", "Staff", "Restaurant", "Features", "Printers", "Online payments", "Finance / Reconciliation"]);
+    expect(t).toEqual(["Overview", "Customers", "Menu", "Recipes", "Inventory", "Staff", "Restaurant", "Features", "Printers", "Online payments", "Finance / Reconciliation", "Order history"]);
   });
   it("entries whose permission is missing are hidden (Reports, Reservations, End of day)", () => {
     const l = visibleManageEntries("owner", { can: (p) => !["reports.view", "reservations.manage", "reports.close_day"].includes(p), feature: () => true }).map((x) => x.label);
@@ -276,6 +276,11 @@ describe("feature access (Manage > Features: super admin grants, the owner switc
     // ... and nothing else goes with them
     expect(labels("owner", without("reports", "cash_drawer", "customers"))).toEqual(
       labels("owner", all).filter((l) => !["Reports", "Cash drawer", "Customers"].includes(l)));
+  });
+  it("End of day can be switched off and leaves Manage; the other entries stay", () => {
+    expect(labels("owner", all)).toContain("End of day");
+    expect(labels("owner", without("end_of_day"))).not.toContain("End of day");
+    expect(labels("owner", without("end_of_day"))).toEqual(labels("owner", all).filter((l) => l !== "End of day"));
   });
   it("on (or not told) shows everything, as before", () => {
     expect(labels("owner", all)).toEqual(expect.arrayContaining(["Reports", "Cash drawer", "Customers", "Features"]));

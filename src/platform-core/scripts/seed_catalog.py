@@ -39,7 +39,9 @@ FEATURES = [("pos.core", "Chilli Agent billing", "flag"), ("outlets.max", "Outle
             # for every tenant (new or existing) until a super admin switches a restaurant on individually (Entitlements).
             ("payments.online", "Online payments (gateway + reconciliation)", "flag"),
             # Voice ordering split out of ai.copilot (alembic 0010): on wherever ai.copilot was (the pro plan), toggleable on its own.
-            ("voice.order", "Voice ordering", "flag")]
+            ("voice.order", "Voice ordering", "flag"),
+            # Owner-facing order history delete (alembic 0011): like payments.online, in no plan -- a super admin grants it per restaurant.
+            ("order_history", "Order history delete", "flag")]
 ACCESS = {c: None for c in ("order.indoor", "order.outdoor", "order.takeaway", "billing.discount", "billing.service_charge",
                             "billing.offers", "reports", "cash_drawer", "customers", "expenses", "table_qr")}  # on in every plan, like 0008
 # Restaurant-only tenants get delivery/aggregator from their plan; tenants with cloud_kitchen or hotel_kitchen among their

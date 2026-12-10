@@ -150,7 +150,7 @@ function ReceiptBody({ prov, restaurant }: { prov: Provisional; restaurant?: str
       {rule}
       <Row k="Payment" v={prov.method.toUpperCase()} />
       {rule}
-      <p className="text-center text-xs font-bold">Thank you for dining with us!<br />Visit again.</p>
+      <p className="text-center text-xs font-bold">Thank you for dining with us! Visit again.</p>
     </div>
   );
 }

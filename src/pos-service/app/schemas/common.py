@@ -398,6 +398,7 @@ class RestaurantOut(ORM):
     bill_amend_days: int = 30
     allow_negative_stock: bool = True
     kitchen_target_minutes: int = 15  # minutes after which a kitchen ticket / open order shows as late (5-120)
+    table_alert_minutes: int = 60  # an occupied table shows as "running long" after this many minutes (10-480)
     upi_vpa: str | None = None  # UPI id for static QR codes (PUT /restaurant/upi); null = not set
     slip_width_mm: int = 80  # fallback paper width (58 / 80) used when the outlet has no printer
     slip_width_effective_mm: int | None = None  # the width actually used: from the outlet's printer columns, else slip_width_mm
@@ -456,6 +457,8 @@ class RestaurantIn(BaseModel):
     allow_negative_stock: bool | None = None
     # Kitchen lateness target in minutes (KDS / order list colours). Omitted = unchanged; 5..120.
     kitchen_target_minutes: int | None = Field(default=None, ge=5, le=120)
+    # Table timing: minutes after which an occupied table shows as running long (10..480). Omitted = unchanged.
+    table_alert_minutes: int | None = Field(default=None, ge=10, le=480)
     # Slip paper width in mm (58 or 80). Omitted = unchanged. Owner only (PUT /restaurant).
     slip_width_mm: Literal[58, 80] | None = None
     # Dine-in orders must go to the kitchen before the bill (docs/ORDER_RULES.md). Omitted = unchanged. Default true.

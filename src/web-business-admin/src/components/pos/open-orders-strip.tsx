@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
-import { Plus, X } from "lucide-react";
+import { Clock3, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatCurrency } from "@/lib/money";
 import { layoutTransition, spring } from "@/lib/motion";
+import { useTableAlert } from "@/lib/tableAlert";
 
 export type OpenOrderStatus = "draft" | "placed" | "sent" | "billed" | "paid" | "offline" | "attention";
 
@@ -19,7 +20,14 @@ export interface OpenOrderChip {
   /** Decimal string total, e.g. "45.00". */
   total: string;
   status?: OpenOrderStatus;
+  /** When the order was opened (placed orders only): the chip shows how long ago, red for a table past the Table timing limit. */
+  since?: string | null;
+  /** The order sits on a table (the Table timing limit applies). */
+  onTable?: boolean;
 }
+
+/** "5m" / "1h05m" for the small chip line. */
+const shortTime = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`);
 
 const STATUS: Record<OpenOrderStatus, { dot: string; text: string }> = {
   draft: { dot: "bg-fg-subtle", text: "Not sent" },
@@ -54,6 +62,9 @@ export function OpenOrdersStrip({ orders, activeId, onSelect, onNew, onClose, cu
   className?: string;
 }) {
   const id = useId();
+  const limit = useTableAlert();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const full = maxOrders != null && orders.length >= maxOrders;
 
@@ -106,6 +117,14 @@ export function OpenOrdersStrip({ orders, activeId, onSelect, onNew, onClose, cu
                 </span>{" "}
                 <span aria-hidden className="tnum mt-0.5 whitespace-nowrap text-xs text-fg-muted">
                   {o.itemCount} {o.itemCount === 1 ? "item" : "items"}{" "}<span className={cn("font-semibold before:mx-1 before:font-normal before:text-fg-subtle before:content-['·']", on ? "text-primary-soft-fg" : "text-fg-muted")}>{formatCurrency(o.total, currency)}</span>
+                  {(() => {
+                    const t0 = o.since ? Date.parse(o.since) : NaN;
+                    if (!Number.isFinite(t0)) return null;
+                    const mins = Math.max(0, Math.floor((now - t0) / 60_000));
+                    const long = !!o.onTable && mins >= limit;
+                    return <span data-testid="chip-time" data-long={long ? "" : undefined} className={cn("ml-1.5 inline-flex items-center gap-0.5 font-semibold", long ? "text-danger-fg" : "text-fg-muted")}>
+                      <Clock3 aria-hidden className="size-3" />{shortTime(mins)}</span>;
+                  })()}
                 </span>
               </button>
             </motion.div>

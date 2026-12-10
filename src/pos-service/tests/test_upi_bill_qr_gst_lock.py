@@ -90,3 +90,12 @@ def test_gstin_refused_while_gst_is_off():
     with pytest.raises(HTTPException) as e:
         manage.update_restaurant(_DbR(), NS(restaurant_id="r"), data)
     assert e.value.status_code == 422
+
+
+def test_owner_can_switch_the_bill_qr_off():
+    db = _Db("a@b")
+    assert receipt.upi_pay_uri(db, _bill()) is not None  # default: on
+    db.rest.feature_prefs = {"bill_qr": False}
+    assert receipt.upi_pay_uri(db, _bill()) is None
+    db.rest.feature_prefs = {"bill_qr": True}
+    assert receipt.upi_pay_uri(db, _bill()) is not None

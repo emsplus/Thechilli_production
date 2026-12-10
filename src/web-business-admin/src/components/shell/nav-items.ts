@@ -1,4 +1,4 @@
-import { Armchair, Bike, Bell, BookOpen, Building2, ChartColumn, ClipboardCheck, ClipboardList, Flame, HeartPulse, House, Monitor, MonitorSmartphone, Package, RefreshCw, ScrollText, ShoppingCart, ShoppingBasket, SquareMenu, Sparkles, UserCog, Users, Gauge, Banknote, MapPin, UserRound, CalendarClock, SlidersHorizontal, BadgePercent, Clock, Settings2, Star, CreditCard, Scale, Store, Truck, type LucideIcon } from "lucide-react";
+import { Armchair, Bike, Bell, BookOpen, Building2, ChartColumn, ClipboardCheck, ClipboardList, Flame, HeartPulse, House, Monitor, MonitorSmartphone, Package, RefreshCw, ScrollText, ShoppingCart, ShoppingBasket, SquareMenu, Sparkles, UserCog, Users, Gauge, Banknote, MapPin, UserRound, CalendarClock, SlidersHorizontal, BadgePercent, Clock, Settings2, Star, CreditCard, Scale, History as HistoryIcon, Store, Truck, type LucideIcon } from "lucide-react";
 import { leafFor, type IconKey } from "./nav-model";
 
 /** Icon per nav-model key (kept out of nav-model.ts so that file stays pure and testable). */
@@ -6,7 +6,7 @@ export const ICONS: Record<IconKey, LucideIcon> = {
   today: House, alerts: Bell, overview: Gauge, ai: Sparkles, counter: ShoppingCart, orders: ClipboardList, kitchen: Flame, cash: Banknote, tables: Armchair,
   menu: SquareMenu, stock: Package, recipes: BookOpen, purchases: ShoppingBasket, customers: Users, reports: ChartColumn, endOfDay: ClipboardCheck,
   business: Building2, outlets: MapPin, account: UserRound, staff: UserCog, devices: Monitor, sync: RefreshCw, audit: ScrollText, system: HeartPulse,
-  reservations: CalendarClock, modifiers: Settings2, offers: BadgePercent, attendance: Clock, manage: SlidersHorizontal, delivery: Bike, sessions: MonitorSmartphone, reviews: Star, payments: CreditCard, reconciliation: Scale,
+  reservations: CalendarClock, modifiers: Settings2, offers: BadgePercent, attendance: Clock, manage: SlidersHorizontal, delivery: Bike, sessions: MonitorSmartphone, reviews: Star, payments: CreditCard, reconciliation: Scale, orderHistory: HistoryIcon,
   // Swiggy / Zomato style marketplace integration (aggregator-service): Manage > Delivery > Aggregators.
   aggregator: Store,
   // Standalone delivery-service riders/orders board: Manage > Dispatch.

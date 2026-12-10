@@ -247,7 +247,7 @@ def kots_sent_count(db: Session, order_id: uuid.UUID) -> int:
     return sum(len(k.payload) for k in db.scalars(select(Kot).where(Kot.order_id == order_id)))
 
 
-def cancel_order(db: Session, p, order_id: uuid.UUID, reason: str, only_unsent: bool = False) -> Order:
+def cancel_order(db: Session, p, order_id: uuid.UUID, reason: str, only_unsent: bool = False, last_item_removed: bool = False) -> Order:
     """Cancel an unbilled order. Locks the order row first, exactly like finalize_bill, so a cancel racing
     a finalize has exactly one winner. Idempotent: an already-cancelled order is returned unchanged
     (the first reason is kept). Cancelled orders never post stock (consumption happens only at billing)."""
@@ -262,7 +262,7 @@ def cancel_order(db: Session, p, order_id: uuid.UUID, reason: str, only_unsent: 
     in_kitchen = db.scalar(select(Kot.id).where(Kot.order_id == order.id, Kot.status != KotStatus.cancelled).limit(1))
     if only_unsent and in_kitchen:
         raise RuleError(409, "manager_required", "The kitchen already has this order. Ask a manager to cancel it.")
-    if in_kitchen and not p.can(P.ORDERS_CANCEL_AFTER_KITCHEN):  # food may already be cooking: manager decision
+    if in_kitchen and not last_item_removed and not p.can(P.ORDERS_CANCEL_AFTER_KITCHEN):  # food may already be cooking: manager decision (not when the one dish was just removed)
         raise RuleError(403, "manager_required", "The kitchen already has this order. Ask a manager to cancel it.")
     order.status = OrderStatus.cancelled
     order.bill_requested_at = None
@@ -319,17 +319,43 @@ def _lock_open_order(db: Session, p, order_id: uuid.UUID) -> Order:
 
 
 def remove_line(db: Session, p, order_id: uuid.UUID, line_id: uuid.UUID) -> Order:
-    """Remove a line the kitchen has NOT been sent yet (the lines after the ones already on a KOT). The last remaining line
-    cannot be removed (cancel the order instead). Audited."""
+    """Remove a line of an unbilled order, also one the kitchen already has (no reason asked). Removing the ONLY line cancels the
+    order (open kitchen tickets are cancelled too; no manager needed for that). A line that is on a KOT also leaves that ticket (its entry is taken out of the KOT's
+    payload so the ticket and the order stay in step; a ticket left empty is deleted, and an order with no ticket left is open
+    again). Audited."""
     order = _lock_open_order(db, p, order_id)
-    line = _unsent_line(db, order, line_id)
-    if len(order.lines) == 1:
-        raise RuleError(409, "last_item", "It is the only item. Cancel the order instead.")
+    line = next((l for l in order.lines if l.id == line_id), None)
+    if line is None:
+        raise HTTPException(404, "That item is not on this order")
+    if len(order.lines) == 1:  # the only dish: removing it ends the order (cancelled, its kitchen ticket cancelled with it)
+        audit.record(db, p, "order.remove_line", "order", order.id, {"line": str(line_id), "item": line.item_name, "quantity": line.quantity, "last_item": True})
+        return cancel_order(db, p, order_id, "Last item removed", last_item_removed=True)
+    idx = order.lines.index(line)
+    kot_no = _take_from_kot(db, order, idx)
     order.lines.remove(line)
+    if kot_no is not None and not db.scalar(select(Kot.id).where(Kot.order_id == order.id).limit(1)):
+        order.status = OrderStatus.open  # nothing is with the kitchen any more
     audit.record(db, p, "order.remove_line", "order", order.id,
-                 {"line": str(line_id), "item": line.item_name, "quantity": line.quantity})
+                 {"line": str(line_id), "item": line.item_name, "quantity": line.quantity, **({"was_on_kot": kot_no} if kot_no is not None else {})})
     db.commit()
     return order
+
+
+def _take_from_kot(db: Session, order: Order, idx: int) -> int | None:
+    """If the order line at position `idx` is already on a KOT, takes its entry out of that ticket and returns the KOT number.
+    Tickets hold the sent lines in order (send_kot slices order.lines by the count already sent), oldest ticket first."""
+    start = 0
+    for k in db.scalars(select(Kot).where(Kot.order_id == order.id).order_by(Kot.number).with_for_update()).all():
+        n = len(k.payload)
+        if idx < start + n:
+            rest = [e for i, e in enumerate(k.payload) if i != idx - start]
+            if rest:
+                k.payload = rest
+            else:
+                db.delete(k)
+            return k.number
+        start += n
+    return None
 
 
 def _unsent_line(db: Session, order: Order, line_id: uuid.UUID) -> OrderLine:

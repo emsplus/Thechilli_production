@@ -63,9 +63,11 @@ FEATURES = {"voice": "voice.order", "ai": "ai.copilot", "inventory": "inventory"
             "aggregator": "aggregator",
             "marketing": "marketing.campaigns", "table_qr": "table_qr",
             # feature access (services/feature_access.py): back-office modules super admin grants and the owner may switch off
-            "reports": "reports", "cash_drawer": "cash_drawer", "customers": "customers", "expenses": "expenses",
+            "reports": "reports", "end_of_day": "end_of_day", "cash_drawer": "cash_drawer", "customers": "customers", "expenses": "expenses",
             # Super-Admin-toggleable rollout (platform-core alembic 0009): off everywhere until granted per tenant.
-            "payments": "payments.online"}
+            "payments": "payments.online",
+            # Super-Admin-granted per restaurant (platform-core alembic 0011), same as payments.
+            "order_history": "order_history"}
 
 
 def _suspended_error(e: entitlements.Entitlements) -> EntitlementError:

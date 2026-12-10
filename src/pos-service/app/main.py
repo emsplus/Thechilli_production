@@ -47,6 +47,7 @@ from app.api.v1 import (
     waiter,
 )
 from app.api.v1 import daily_report as daily_report_api
+from app.api.v1 import order_history as order_history_api
 from app.api.v1 import face as face_api
 from app.api.v1 import mfa as mfa_api
 from app.api.v1 import push as push_api
@@ -137,6 +138,7 @@ v1.include_router(auth.router)
 v1.include_router(mfa_api.router)
 v1.include_router(auth_otp.router)
 v1.include_router(daily_report_api.router)
+v1.include_router(order_history_api.router)
 v1.include_router(staff_devices.auth_router)
 v1.include_router(staff_devices.devices_router)
 v1.include_router(roles.router)

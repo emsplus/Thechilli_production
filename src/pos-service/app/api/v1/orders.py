@@ -203,7 +203,7 @@ def cancel_unsent_order(order_id: uuid.UUID, data: OrderCancelIn,
 @router.delete("/orders/{order_id}/lines/{line_id}", response_model=OrderOut)
 def remove_order_line(order_id: uuid.UUID, line_id: uuid.UUID,
                       p: Principal = Depends(require_perm(P.ORDERS_CANCEL_UNSENT)), db: Session = Depends(get_db)):
-    """Remove an item that has not been sent to the kitchen yet (409 once it is on a KOT, or when it is the last item)."""
+    """Remove an item from an unbilled order, also one already on a KOT (it leaves the ticket too). 409 when it is the last item."""
     return _out(svc.remove_line(db, p, order_id, line_id))
 
 

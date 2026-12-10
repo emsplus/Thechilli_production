@@ -88,3 +88,21 @@ def test_another_restaurants_queue_is_never_touched(shop):
     assert shop.c.post(f"{API}/print/printers/{opid}/test", headers=other).status_code == 201
     assert shop.c.post(f"{API}/print/jobs/clear", headers=shop.owner).json() == {"cleared": 1}
     assert _statuses(shop, other) == ["queued"]
+
+
+def test_first_manual_bill_print_is_not_marked_reprint(shop, monkeypatch):
+    """"** REPRINT **" is for a bill that was printed before: the first print asked for by hand is the original."""
+    from app.services import escpos
+    s = shop
+    h = s.owner
+    _printer(s, h)
+    cat = s.c.post(f"{API}/menu/categories", headers=h, json={"name": "M", "sort_order": 0}).json()
+    item = s.c.post(f"{API}/menu/items", headers=h, json={"category_id": cat["id"], "name": "Thali", "price": "100.00", "variants": []}).json()
+    o = s.c.post(f"{API}/orders", headers=h, json={"client_uuid": str(uuid.uuid4()), "order_type": "takeaway", "lines": [{"item_id": item["id"], "quantity": 1}]}).json()
+    b = s.c.post(f"{API}/orders/{o['id']}/bill", headers=h).json()
+    seen = []
+    real = escpos.render_bill
+    monkeypatch.setattr(escpos, "render_bill", lambda *a, **k: (seen.append(k.get("reprint", False)), real(*a, **k))[1])
+    assert s.c.post(f"{API}/bills/{b['id']}/print", headers=h).status_code == 201
+    assert s.c.post(f"{API}/bills/{b['id']}/print", headers=h).status_code == 201
+    assert seen == [False, True]

@@ -70,7 +70,7 @@ def update_restaurant(data: RestaurantIn, p: Principal = Depends(require_perm(P.
                       db: Session = Depends(get_db)):
     """Owner only. Replaces name / GSTIN (`trn`) / address (GSTIN and address may be null; the GSTIN is validated) and
     optionally changes vat_registered (GST registered), service_charge_percent (0-30),
-    max_cashier_discount_percent (0-100), prices_include_tax and kitchen_target_minutes (5-120, default 15: the lateness
+    max_cashier_discount_percent (0-100), prices_include_tax, table_alert_minutes (10-480, default 60: an occupied table shows as running long after it) and kitchen_target_minutes (5-120, default 15: the lateness
     target the KDS / order list colours use; also in GET /auth/me) and kitchen_status_mode ("kot_only", the default, or
     "track"; docs/KOT_ONLY_KITCHEN.md; also in GET /auth/me order_rules). Invoices already issued keep the seller details and
     the tax mode they were finalized with. Every change is audited (restaurant.update, old/new per field)."""

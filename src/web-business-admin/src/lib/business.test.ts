@@ -19,6 +19,14 @@ describe("business capabilities (docs/BUSINESS_TYPES.md)", () => {
     expect(allowedType("indoor", c)).toBe("takeaway");
     expect(allowedType("delivery", c)).toBe("delivery");
   });
+  it("order_history follows the order_history entitlement (off unless granted)", () => {
+    const on = { features: { order_history: { enabled: true } } };
+    expect(bizCapsOf({ capabilities: KITCHEN as never, entitlements: on }).order_history).toBe(true);
+    expect(bizCapsOf({ capabilities: KITCHEN as never, entitlements: { features: { order_history: { enabled: false } } } }).order_history).toBe(false);
+    expect(bizCapsOf({ capabilities: KITCHEN as never }).order_history).toBe(false);
+    expect(bizCapsOf(null).order_history).toBe(false);
+  });
+
   it("payments_online follows the payments.online entitlement when the server's capabilities do not carry it", () => {
     const on = { features: { "payments.online": { enabled: true } } };
     expect(bizCapsOf({ capabilities: KITCHEN as never, entitlements: on }).payments_online).toBe(true);

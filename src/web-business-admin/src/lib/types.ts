@@ -17,6 +17,8 @@ export interface Restaurant {
   bill_amend_days?: number;
   /** Kitchen lateness target in minutes (5-120, default 15), stored per restaurant by pos-service. */
   kitchen_target_minutes?: number;
+  /** An occupied table shows as "running long" after this many minutes (10-480, default 60). */
+  table_alert_minutes?: number;
   /** Paper width of the thermal bill / KOT slips in mm (58 or 80, default 80); the browser print area follows it. */
   slip_width_mm?: 58 | 80;
   /** The width actually used: from the outlet's printer columns (32 = 58 mm), else `slip_width_mm`. */

@@ -26,6 +26,7 @@ import { cmpMoney, formatCompactMoney, formatCurrency } from "@/lib/money";
 import type { DailySales, ItemSales, OrderSummary, OrderType, Profitability, PurchaseSummary, ReportMeta, ReportPdfKind } from "@/lib/types";
 import { TYPE_NAME } from "@/app/pos/_components/tickets";
 import { timezoneLabel } from "@/lib/timezoneLabel";
+import { useCan } from "@/lib/useRole";
 import { cancelledView } from "@/lib/leakageView";
 import { ADD_COSTS_TEXT, costKnown, RECIPES_HREF } from "@/lib/profitView";
 
@@ -81,6 +82,7 @@ export default function ReportsPage() {
   const [data, setData] = useState<Bundle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const { feature } = useCan();
   const [tab, setTab] = useState("leakage");
   const [fetching, setFetching] = useState(true);
   const [tick, setTick] = useState(0);
@@ -183,7 +185,7 @@ export default function ReportsPage() {
     <>
       <PageHeader title="Reports" description={data ? `${formatDate(data.daily.from_date ?? from)} to ${formatDate(data.daily.to_date ?? to)} · ${timezoneLabel(data.daily.timezone)} · ${data.daily.currency}` : "Sales, items, purchases and profit"}
         actions={forbidden ? undefined : <>
-          <Link href="/end-of-day" className="ch-btn ch-btn--secondary ch-btn--md"><ClipboardCheck aria-hidden />End of day (Z report)</Link>
+          {feature("end_of_day") && <Link href="/end-of-day" className="ch-btn ch-btn--secondary ch-btn--md"><ClipboardCheck aria-hidden />End of day (Z report)</Link>}
           <Button variant="secondary" iconStart={<RefreshCw className={fetching ? "animate-spin" : ""} />} onClick={() => setTick((n) => n + 1)} disabled={fetching}>Refresh</Button>
         </>} />
 

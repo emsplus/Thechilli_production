@@ -542,7 +542,11 @@ def reprint_bill(db: Session, p, bill_id: uuid.UUID, printer_id: uuid.UUID | Non
     if not pr.is_active:
         raise HTTPException(409, "Printer is switched off")
     tz = _tz(db, p.restaurant_id)
-    ids = _reprint(db, p, pr, "bill", bill.id, lambda: escpos.render_bill(db, bill, tz, reprint=True, **_opts(pr)))
+    # "** REPRINT **" only when this bill really was printed before (auto-print or an earlier press); the first print the cashier
+    # asks for by hand (no auto-print printer, or it was off) is the original and must not say REPRINT.
+    again = db.scalar(select(PrintJob.id).where(PrintJob.restaurant_id == p.restaurant_id, PrintJob.kind == "bill",
+                                                PrintJob.ref_id == bill.id).limit(1)) is not None
+    ids = _reprint(db, p, pr, "bill", bill.id, lambda: escpos.render_bill(db, bill, tz, reprint=again, **_opts(pr)))
     audit.record(db, p, "bill.print", "bill", bill.id, {"printer": pr.name, "invoice": bill.invoice_number})
     db.commit()
     return _jobs(db, ids)

@@ -6,6 +6,7 @@ import { usePaymentMethodsOff } from "@/lib/paymentMethods";
 import { ArrowLeftRight, Ban, Banknote, Check, ChefHat, CloudOff, CreditCard, HandCoins, Pause, QrCode, Plus, Printer, ReceiptText, SplitSquareHorizontal, Tag, TriangleAlert } from "lucide-react";
 import { EmptyState, Money, SuccessBurst, toast } from "@/components/ui";
 import { Badge, Button } from "@chilli/ui";
+import { OpenTimeBadge } from "./OpenTimeBadge";
 import { EmptyCartIllustration, SuccessCheckIllustration } from "@/components/illustrations";
 import { OrderActions, OrderItemList, OrderLineItem, OrderSummaryPanel } from "@/components/pos";
 import { BillActions } from "@/components/pos/BillActions";
@@ -62,7 +63,7 @@ export interface OrderPanelActions {
   setMoreQty: (key: string, delta: number) => void; removeMore: (key: string) => void;
   setType: (t: OrderType) => void; setTable: (id: string) => void;
   /** Remove a placed line the kitchen has not been sent yet (server). */
-  removePlaced: (key: string) => void;
+  removePlaced: (keys: string[]) => void;
   /** "Change to Full" on a line (`more` = a line added after placing). */
   setVariant: (key: string, variantId: string | null, more: boolean) => void;
   /** "Check" on a voice line was confirmed (`more` = a line added after placing). */
@@ -215,7 +216,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
               <p className="mt-0.5">Subtotal <Money value={order.subtotal} currency={currency} strong /> <span className="text-xs opacity-80">(price confirmed on sync)</span></p>
             </>
           ) : (
-            <p>Order placed. Subtotal <Money value={order.subtotal} currency={currency} strong /> <span className="text-xs opacity-80">{tax?.prices_include_tax ? `(${taxPhrases(tax?.country).incl})` : tax?.vat_registered === false ? "" : `(${taxPhrases(tax?.country).excl})`}</span></p>
+            <p>Order placed. Subtotal <Money value={order.subtotal} currency={currency} strong /> <span className="text-xs opacity-80">{tax?.vat_registered === false ? "" : tax?.prices_include_tax ? `(${taxPhrases(tax?.country).incl})` : `(${taxPhrases(tax?.country).excl})`}</span></p>
           )}
         </div>
       )}
@@ -358,6 +359,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
         className={variant === "aside" ? "h-full" : "min-h-0 flex-1 rounded-none border-0 shadow-none [&>header]:pr-14"}  /* the sheet is a tall Sheet: the panel takes all of it (was capped at 85dvh / 48rem) */
         orderLabel={label}
         status={<><span data-testid="ticket-badge"><Badge tone="neutral">{ticketBadge(t, tables)}</Badge></span><Badge tone={kot === "queued" && stage === "kitchen" ? "warning" : STAGE_TONE[stage]}>{kot === "queued" && stage === "kitchen" ? "Waiting for internet" : STAGE_TEXT[stage]}</Badge>{order?.offline && <Badge tone="warning"><CloudOff />Offline</Badge>}
+          {!draft && stage !== "paid" && <OpenTimeBadge since={tableStatus?.get(t.tableId)?.orders.find((o) => o.order_id === order?.id)?.opened_at ?? t.createdAt} table={tbl} />}
           {t.kotPrint === "failed" && stage !== "paid" && <button type="button" onClick={a.reprintKot} disabled={busy} data-testid="needs-reprint" className="inline-flex min-h-8 items-center gap-1 rounded-full bg-danger-soft px-2.5 text-xs font-bold text-danger-fg hover:opacity-90"><Printer aria-hidden className="size-3.5" />Needs reprint</button>}
           {bill && <span className="text-xs font-medium text-fg-subtle" title="Tax invoice number, given when the bill was made">Bill no. <span className="font-mono font-semibold text-fg-muted">{bill.invoice_number}</span></span>}</>}
         notice={notice}
@@ -387,8 +389,8 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
           <OrderItemList label="Order items">
             {/* Once the order is placed, identical lines (same dish, option, modifiers, note and price) read as one: "3x Chicken 65 [Mild]", the same money. */}
             {(draft ? t.lines.map((l) => ({ ...l, keys: [l.key] })) : groupCartLines(t.lines)).map((l) => {
-              // Before the kitchen has anything, a placed line can still be removed (server); afterwards a manager cancels.
-              const placedRemovable = !draft && (stage === "placed") && !t.hadKot && kot === null && l.keys.length === 1 && !!order?.lineIds?.[l.key] && t.lines.length > 1;
+              // A placed line can be removed (server), also after the kitchen has it (it leaves the KOT too); removing the only dish ends (cancels) the order.
+              const placedRemovable = !draft && (stage === "placed" || stage === "kitchen") && kot !== "queued" && l.keys.every((k) => !!order?.lineIds?.[k]);
               return (
                 <OrderLineItem key={l.key} id={l.key} name={lineName(l)} foodType={vegOf(l.item)} qty={l.qty} unitPrice={l.unit} lineTotal={mulMoney(l.unit, l.qty)} currency={currency}
                   imageUrl={mediaUrl(l.item.thumb_url ?? l.item.image_url)} dense
@@ -398,7 +400,7 @@ export function OrderPanel({ variant, ticket: t, label, online, busy, tables, cu
                   onNote={draft ? () => a.editNote(l.key, false) : undefined}
                   onIncrement={draft ? () => a.setQty(l.key, 1) : undefined}
                   onDecrement={draft ? () => a.setQty(l.key, -1) : undefined}
-                  onRemove={draft ? () => a.remove(l.key) : placedRemovable ? () => a.removePlaced(l.key) : undefined}
+                  onRemove={draft ? () => a.remove(l.key) : placedRemovable ? () => a.removePlaced(l.keys) : undefined}
                   locked={busy} />
               );
             })}

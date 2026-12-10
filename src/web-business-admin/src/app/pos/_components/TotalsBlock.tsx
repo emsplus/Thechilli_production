@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Info, Pencil, Tag, X } from "lucide-react";
+import { ChevronDown, Pencil, Tag, X } from "lucide-react";
 import { NumberRoll } from "@/components/ui/number-roll";
 import { Button } from "@chilli/ui";
 import { cn } from "@/lib/cn";
@@ -131,7 +131,7 @@ export function TotalsBlock({ pricing, currency, owing, paid, balanceDue, canDis
             {money(b.vat)}
           </div>
         ))}
-        {!p.vat_registered && <div className="flex items-center gap-1.5 text-xs text-fg-subtle"><dt className="sr-only">{tx.word}</dt><dd className="flex items-center gap-1.5"><Info aria-hidden className="size-3.5" />No {tx.lower} is charged ({tx.notRegistered.toLowerCase()})</dd></div>}
+        {/* A restaurant not registered for GST is charged no tax: the order panel shows no GST text at all (the bill itself says BILL OF SUPPLY). */}
 
         {p.round_off && cmpMoney(p.round_off, 0) !== 0 && <div className="flex items-center justify-between gap-3" data-testid="round-off-row"><dt className="text-fg-muted">Round off</dt>{money(p.round_off)}</div>}
         {owing && <div className="flex items-center justify-between gap-3"><dt className="text-fg-muted">Total</dt>{money(p.total)}</div>}

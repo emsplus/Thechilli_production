@@ -90,6 +90,7 @@ class Restaurant(Base, TimestampMixin):
                           "AND business_types <@ '[\"restaurant\", \"cloud_kitchen\", \"hotel_kitchen\"]'::jsonb",
                           name="ck_restaurants_business_types"),
                       CheckConstraint("kitchen_target_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_target_minutes"),
+                      CheckConstraint("table_alert_minutes BETWEEN 10 AND 480", name="ck_restaurants_table_alert_minutes"),
                       CheckConstraint("kitchen_status_mode IN ('kot_only', 'track')", name="ck_restaurants_kitchen_status_mode"),
                       CheckConstraint("kitchen_display_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_display_minutes"),
                       CheckConstraint("slip_width_mm IN (58, 80)", name="ck_restaurants_slip_width_mm"))
@@ -162,6 +163,8 @@ class Restaurant(Base, TimestampMixin):
     # KOT-only kitchen screen: nobody is there to click, so a ticket leaves the live list by itself this many minutes after it
     # arrived (and at end of day) and moves to "Earlier tickets" (nothing is deleted). Setting "Show tickets for N minutes", 5..120, default 20.
     kitchen_display_minutes: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
+    # Table timing: a table whose order has been open longer than this many minutes shows as "running long" (POS table picker).
+    table_alert_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     # Nobody in the kitchen to tap Done: a ticket finishes by itself this many minutes after it arrived (0 = off, the default; max 180).
     # KOT-only: marked Done; Track: marked Ready. Applied lazily whenever tickets are read (kitchen.auto_finish).
     kitchen_auto_done_minutes: Mapped[int] = mapped_column(Integer, default=15, server_default="15")

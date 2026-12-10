@@ -116,22 +116,10 @@ def _rewind_counters(db: Session, tenant_id: uuid.UUID, outlet_ids: set) -> dict
     return out
 
 
-def delete_orders(db: Session, tenant_id: uuid.UUID, order_ids: list[uuid.UUID], confirm_name: str, reason: str) -> dict:
-    """Deletes the chosen orders and everything that hangs on them: bills (and their corrections), bill lines, payments, refunds,
-    online payments, udhaar tags, KOTs, print jobs, WhatsApp / usage rows. Other orders are untouched. One transaction. Refused when a
-    chosen bill is inside a CLOSED Z report (the report is a frozen record). Stock that these sales used is NOT returned: fix it
-    with a stock count. KOT / invoice counters are put back only when the deleted numbers were the newest."""
-    bind_tenant(db, tenant_id)
-    r = db.get(Restaurant, tenant_id)
-    if r is None:
-        raise HTTPException(404, "Tenant not found")
-    if (confirm_name or "").strip() != r.name.strip():
-        raise HTTPException(422, "The name does not match this restaurant. Nothing was deleted.")
-    if len((reason or "").strip()) < 5:
-        raise HTTPException(422, "Give a reason (at least 5 characters).")
-    ids = list(dict.fromkeys(order_ids))
-    if not ids or len(ids) > 200:
-        raise HTTPException(422, "Choose between 1 and 200 orders.")
+def erase_orders(db: Session, tenant_id: uuid.UUID, ids: list[uuid.UUID], allow_closed_z: bool = False) -> tuple[dict, dict]:
+    """The deletion itself (no commit, no audit: the caller does both). `ids` are distinct order ids of this tenant, already bound.
+    Returns (rows deleted per table, counters put back). A bill inside a CLOSED Z report refuses the whole call (409) unless
+    `allow_closed_z`: then the Z report itself stays as it was saved."""
     p = {"rid": tenant_id, "ids": ids}
     found = db.execute(text("SELECT id, outlet_id FROM orders WHERE restaurant_id = :rid AND id = ANY(CAST(:ids AS uuid[]))"), p).all()
     if len(found) != len(ids):
@@ -144,7 +132,7 @@ def delete_orders(db: Session, tenant_id: uuid.UUID, order_ids: list[uuid.UUID],
     z = db.execute(text("""SELECT b.invoice_number, z.number FROM bills b JOIN z_reports z ON z.outlet_id = b.outlet_id
         AND b.finalized_at >= z.period_from AND b.finalized_at < z.period_to
         WHERE b.order_id = ANY(CAST(:ids AS uuid[])) LIMIT 3"""), p).all()
-    if z:
+    if z and not allow_closed_z:
         raise HTTPException(409, "Bill " + ", ".join(f"{i} (Z report {n})" for i, n in z) + " is already inside a closed Z report, which is a frozen record. Nothing was deleted.")
     steps = [
         ("refunds", "bill_id IN (SELECT id FROM bills WHERE order_id = ANY(CAST(:ids AS uuid[]))) OR replacement_bill_id IN (SELECT id FROM bills WHERE order_id = ANY(CAST(:ids AS uuid[])))"),
@@ -165,6 +153,26 @@ def delete_orders(db: Session, tenant_id: uuid.UUID, order_ids: list[uuid.UUID],
     db.execute(text("UPDATE reservations SET order_id = NULL WHERE order_id IN (SELECT id FROM orders WHERE id = ANY(CAST(:ids AS uuid[])))"), p)
     deleted["orders"] = db.execute(text("DELETE FROM orders WHERE id IN (SELECT id FROM orders WHERE id = ANY(CAST(:ids AS uuid[])))"), p).rowcount
     rewound = _rewind_counters(db, tenant_id, outlets)
+    return deleted, rewound
+
+
+def delete_orders(db: Session, tenant_id: uuid.UUID, order_ids: list[uuid.UUID], confirm_name: str, reason: str) -> dict:
+    """Deletes the chosen orders and everything that hangs on them: bills (and their corrections), bill lines, payments, refunds,
+    online payments, udhaar tags, KOTs, print jobs, WhatsApp / usage rows. Other orders are untouched. One transaction. Refused when a
+    chosen bill is inside a CLOSED Z report (the report is a frozen record). Stock that these sales used is NOT returned: fix it
+    with a stock count. KOT / invoice counters are put back only when the deleted numbers were the newest."""
+    bind_tenant(db, tenant_id)
+    r = db.get(Restaurant, tenant_id)
+    if r is None:
+        raise HTTPException(404, "Tenant not found")
+    if (confirm_name or "").strip() != r.name.strip():
+        raise HTTPException(422, "The name does not match this restaurant. Nothing was deleted.")
+    if len((reason or "").strip()) < 5:
+        raise HTTPException(422, "Give a reason (at least 5 characters).")
+    ids = list(dict.fromkeys(order_ids))
+    if not ids or len(ids) > 200:
+        raise HTTPException(422, "Choose between 1 and 200 orders.")
+    deleted, rewound = erase_orders(db, tenant_id, ids)
     from app.models.core import AuditLog
     db.add(AuditLog(restaurant_id=tenant_id, user_id=None, action="platform.delete_orders", entity="restaurant", entity_id=str(tenant_id),
                     detail={"reason": reason.strip()[:300], "orders": [str(i) for i in ids], "deleted": deleted, "counters_rewound": rewound}))

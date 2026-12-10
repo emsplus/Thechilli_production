@@ -70,7 +70,7 @@ def update_restaurant(db: Session, p, data) -> Restaurant:
             raise HTTPException(409, "The first Z-report number can only be changed before the first Z report exists")
         changes["z_report_next_number"] = data.z_report_next_number
     for k in ("vat_registered", "service_charge_percent", "max_cashier_discount_percent", "prices_include_tax",
-              "bill_amend_days", "allow_negative_stock", "kitchen_target_minutes", "slip_width_mm", "require_kot_before_bill", "kitchen_status_mode", "kitchen_display_minutes", "kitchen_auto_done_minutes"):
+              "bill_amend_days", "allow_negative_stock", "kitchen_target_minutes", "table_alert_minutes", "slip_width_mm", "require_kot_before_bill", "kitchen_status_mode", "kitchen_display_minutes", "kitchen_auto_done_minutes"):
         if getattr(data, k) is not None:  # omitted / null = unchanged
             changes[k] = getattr(data, k)
     if data.payment_methods_off is not None:

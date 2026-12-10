@@ -15,7 +15,7 @@ export type NavRole = Role | "unknown" | null;
 export type IconKey =
   | "today" | "alerts" | "overview" | "ai" | "counter" | "orders" | "kitchen" | "cash" | "tables" | "menu" | "stock" | "recipes" | "purchases"
   | "customers" | "reports" | "endOfDay" | "business" | "outlets" | "account" | "staff" | "devices" | "sync" | "audit" | "system"
-  | "reservations" | "modifiers" | "offers" | "attendance" | "manage" | "delivery" | "sessions" | "reviews" | "payments" | "reconciliation" | "aggregator" | "dispatch";
+  | "reservations" | "modifiers" | "offers" | "attendance" | "manage" | "delivery" | "sessions" | "reviews" | "payments" | "reconciliation" | "orderHistory" | "aggregator" | "dispatch";
 
 export interface NavLeaf {
   /** Real URL (may carry ?tab=). */
@@ -85,7 +85,7 @@ export const MANAGE_ENTRIES: readonly ManageEntry[] = [
   mpage("customers-page", "/customers", "Customers", "customers", { roles: ["cashier", "waiter"], perm: "crm.read", feature: "customers" }),
   mpage("reports", "/reports", "Reports", "reports", { roles: ["owner", "manager", "cashier"], perm: "reports.view", feature: "reports" }),
   mpage("cash", "/cash", "Cash drawer", "cash", { roles: FRONT, perm: "cashier.shift", feature: "cash_drawer" }),
-  mpage("end-of-day", "/end-of-day", "End of day", "endOfDay", { roles: ADMIN, perm: "reports.close_day" }),
+  mpage("end-of-day", "/end-of-day", "End of day", "endOfDay", { roles: ADMIN, perm: "reports.close_day", feature: "end_of_day" }),
   // Swiggy / Zomato style marketplace integration (aggregator-service): store mappings, menu mappings, their orders queue.
   // Same permission as Delivery (both are "orders from outside the counter"), gated by the `aggregator` business capability.
   // Grouped with the other "operations" pages (kept adjacent so the Manage frame does not open a second Operations
@@ -119,6 +119,9 @@ export const MANAGE_ENTRIES: readonly ManageEntry[] = [
   // permission as Online payments (payments.setup) since both touch the restaurant's own payment-gateway money. Same
   // Super-Admin-toggleable gate as Online payments (payments.online).
   mtab("reconciliation", "Finance / Reconciliation", "reconciliation", { roles: ["owner"], perm: "payments.setup", cap: "payments_online" }),
+  // Owner deletes paid order history by payment method and dates. Super-Admin-granted per restaurant (platform-core order_history,
+  // off by default), so the tab is hidden entirely until it is switched on for this tenant.
+  mtab("history", "Order history", "orderHistory", { roles: ["owner"], perm: "settings.owner", cap: "order_history" }),
   mtab("system", "System", "system", { tabs: ["system", "audit"] }),
 ];
 /** Kept for the old name: the tab entries only. */

@@ -157,7 +157,7 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
           </div>
         )}
 
-        <Keypad value={entry ?? ""} onChange={onKeypad} allowDecimal label={t("keypad")} locale={locale}
+        <Keypad value={entry ?? ""} onChange={onKeypad} allowDecimal captureTyping label={t("keypad")} locale={locale}
           format={(p, dec) => formatCurrency(paiseText(p), currency, dec || p % 100n !== 0n ? 2 : 0)} />
       </div>
     </Sheet>

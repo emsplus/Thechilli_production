@@ -124,8 +124,11 @@ function Counter() {
     const stage = stageOf(t);
     const status: OpenOrderStatus = attention.has(t.id) ? "attention" : stage === "paid" ? "paid" : t.order?.offline ? "offline"
       : stage === "billed" ? "billed" : stage === "kitchen" ? "sent" : stage === "placed" ? "placed" : "draft";
-    return { id: t.id, label: labelOf(t), badge: ticketBadge(t, menu.tables), itemCount: itemCount(t.lines) + itemCount(t.more ?? []), total: ticketTotal(t, menu.tax, menu.offers), status };
-  }), [tickets, attention, labelOf, menu.tax, menu.tables, menu.offers]);
+    return { id: t.id, label: labelOf(t), badge: ticketBadge(t, menu.tables), itemCount: itemCount(t.lines) + itemCount(t.more ?? []), total: ticketTotal(t, menu.tax, menu.offers), status,
+      // How long the order has been open (the server's time when the table list knows it): placed orders only, not drafts or paid ones.
+      since: stage === "placed" || stage === "kitchen" || stage === "billed" ? (tableStatus.byId.get(t.tableId)?.orders.find((o) => o.order_id === t.order?.id)?.opened_at ?? t.createdAt) : null,
+      onTable: needsTable(t) };
+  }), [tickets, attention, labelOf, menu.tax, menu.tables, menu.offers, tableStatus.byId]);
 
   /** Open tickets for the voice sheet's "Add to" selector. */
   const voiceBills = useMemo(() => tickets.map((t) => ({ id: t.id, no: t.no, itemCount: itemCount(t.lines) + itemCount(t.more ?? []), locked: stageOf(t) !== "draft" && !canAddMore(t), placed: t.order !== null && canAddMore(t), tableId: t.tableId || null })), [tickets]);
@@ -476,7 +479,7 @@ function Counter() {
     remove: (key) => removeWithUndo(active.id, key, false),
     setMoreQty: (key, d) => { const l = (active.more ?? []).find((x) => x.key === key); if (l && l.qty + d <= 0) return removeWithUndo(active.id, key, true); patch(active.id, (x) => ({ ...x, more: changeLine(x.more ?? [], key, d) })); },
     removeMore: (key) => removeWithUndo(active.id, key, true),
-    removePlaced: (key) => void act.removePlacedLine(active.id, key),
+    removePlaced: (keys) => { const tid = active.id; void act.removePlacedLine(tid, keys).then((cancelled) => { if (cancelled) { remove(tid); setSheetOpen(false); } }); },
     confirmLine: (key, more) => patch(active.id, (x) => (more ? { ...x, more: confirmLine(x.more ?? [], key) } : { ...x, lines: confirmLine(x.lines, key) })),
     setVariant: (key, variantId, more) => patch(active.id, (x) => (more ? { ...x, more: setLineVariant(x.more ?? [], key, variantId) } : { ...x, lines: setLineVariant(x.lines, key, variantId) })),
     editNote: (key, more) => { const l = (more ? active.more ?? [] : active.lines).find((x) => x.key === key); if (l) setNoteFor({ ticketId: active.id, key, more, name: l.item.name, note: l.note ?? "" }); },

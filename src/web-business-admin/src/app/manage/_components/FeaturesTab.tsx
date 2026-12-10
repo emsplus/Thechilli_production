@@ -12,7 +12,7 @@ const fetchFeatures = () => api.features();
 const GROUPS: readonly { id: FeatureAccess["group"]; title: string; hint: string }[] = [
   { id: "order_types", title: "Order types", hint: "Which kinds of orders you take. At least one must stay on." },
   { id: "billing", title: "Billing", hint: "What the bill screen may do." },
-  { id: "modules", title: "Modules", hint: "Back-office screens. End of day always stays." },
+  { id: "modules", title: "Modules", hint: "Back-office screens. Switching one off hides it from the menu." },
 ];
 
 /**

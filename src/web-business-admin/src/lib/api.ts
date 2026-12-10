@@ -326,6 +326,14 @@ export interface ProviderAccountOut {
 
 const insight = <T,>(name: InsightName, from: string, to: string) => request<T>(`/reports/${name}?from=${from}&to=${to}`);
 
+export interface OrderHistoryItem { order_id: string; at: string; invoice: string | null; where: string; amount: string; methods: string[]; closed_day: boolean }
+export interface OrderHistoryPreview { items: OrderHistoryItem[]; orders: number; total: string; per_method: Record<string, string>; in_closed_z: number; mixed_skipped: number; too_many: boolean; methods: string[]; from: string; to: string }
+export interface OrderHistoryDetail {
+  order_id: string; invoice: string | null; at: string; status: string; where: string; customer_name: string | null; customer_phone: string | null;
+  cashier: string | null; note: string | null; lines: { name: string; quantity: number; unit_price: string; amount: string; note: string | null }[];
+  subtotal: string; discount: string; service_charge: string; tax: string; tax_name: string; total: string; currency: string;
+  payments: { method: string; amount: string; at: string }[];
+}
 export const api = {
   /**
    * Sign-in through the BFF (sets the session cookies). 409 `multiple_restaurants` (ApiError.code) carries
@@ -539,7 +547,13 @@ export const api = {
   features: () => request<import("./types").FeatureAccess[]>("/restaurant/features"),
   /** Owner only: switch granted features on / off. 403 feature_not_entitled when super admin has not granted it; 409 at_least_one_order_type. */
   setFeatures: (features: Record<string, boolean>) => request<import("./types").FeatureAccess[]>("/restaurant/features", { method: "PUT", body: JSON.stringify({ features }) }),
-  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number; payment_methods_off?: ("card" | "upi")[] }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; table_alert_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number; payment_methods_off?: ("card" | "upi")[] }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  /** Owner: what deleting paid orders of these payment methods and dates would remove (changes nothing). */
+  historyOrder: (id: string) => request<OrderHistoryDetail>(`/restaurant/order-history/${id}`),
+  historyPreview: (b: { from_date: string; to_date: string; methods: string[] }) => post<OrderHistoryPreview>("/restaurant/order-history/preview", b),
+  /** Owner, password asked: deletes those paid orders and everything on them. Cannot be undone. */
+  historyDelete: (b: { from_date: string; to_date: string; methods: string[]; password: string; include_closed_days: boolean; order_ids?: string[] }) =>
+    post<{ deleted_orders: number; total: string }>("/restaurant/order-history/delete", b),
   /** India GST engine switch (pos-service phase2/gst, owner only). 404/405/501 on servers without it. */
   gstSettings: () => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst"),
   saveGstSettings: (b: { tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> }) => request<{ tax_mode: "off" | "gst_engine"; config?: Record<string, unknown> | null; admin_warning?: string | null }>("/restaurant/gst", { method: "PUT", body: JSON.stringify(b) }),

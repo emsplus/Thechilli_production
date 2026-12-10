@@ -151,7 +151,10 @@ def upi_pay_uri(db, bill) -> tuple[str, Decimal, str] | None:
     if db is None or getattr(bill, "status", "active") != "active":
         return None
     from app.models.core import Restaurant
+    from app.services import feature_access
     rest = db.get(Restaurant, bill.restaurant_id)
+    if not feature_access.switched_on(feature_access.prefs_of(rest), "bill_qr"):  # the owner switched the bill QR off (Manage > Features)
+        return None
     vpa = (getattr(rest, "upi_vpa", None) or "").strip()
     if not vpa:
         return None
@@ -560,14 +563,12 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
     if pay:
         s.space(2)
         s.line("Scan to pay by UPI", 9, True)
-        s.qr(pay[0], 104)
+        s.qr(pay[0], 84)
         s.line(f"{fmt_inr_ascii(pay[1])} to {pay[2]}", 7.5, grey=True)
         s.rule(dashed=True, pad=2)
-    s.space(2)
-    s.line("Thank you for dining with us!", 9.5, True)
-    s.line("Visit again.", 9.5, True)
+    s.space(1)
+    s.line("Thank you for dining with us! Visit again.", 8.5 if s.narrow else 9, True)
     if snap["cashier_name"]:
-        s.space(2)
         s.line(f"Served by {snap['cashier_name']}", 7, grey=True)
     s.cut_line()
     return s.render()

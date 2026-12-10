@@ -1,4 +1,4 @@
-import { type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cx } from './cx';
 import { icons } from './icons';
 import { t, type Locale } from './locale';
@@ -22,10 +22,13 @@ export interface KeypadProps {
   currency?: string;
   /** Full control over amount text: receives integer minor units and whether decimals were typed. Wins over `currency`. */
   format?: (paise: bigint, alwaysDecimals: boolean) => string;
+  /** Also take typed digits / . / Backspace from anywhere on the page (not while typing in a text field), so a cashier who just
+   *  clicked a method button can type the amount straight away. Use only where the pad is the one thing on screen to type into. */
+  captureTyping?: boolean;
 }
 
 /** Numeric pad for cash tendering. Big keys, physical keyboard works, change shown as you type. */
-export function Keypad({ value, onChange, total, quick, allowDecimal = false, maxLength = 9, label = 'Keypad', locale = 'en', currency, format }: KeypadProps) {
+export function Keypad({ value, onChange, total, quick, allowDecimal = false, maxLength = 9, label = 'Keypad', locale = 'en', currency, format, captureTyping = false }: KeypadProps) {
   const fmt = (paise: bigint, alwaysDecimals: boolean) =>
     format ? format(paise, alwaysDecimals) : currency !== undefined ? formatINR(paise, { alwaysDecimals }).replace('₹', currency) : formatINR(paise, { alwaysDecimals });
   const amount = (paise: bigint, alwaysDecimals = false) => <span translate="no" className="ch-money">{fmt(paise, alwaysDecimals)}</span>;
@@ -49,6 +52,22 @@ export function Keypad({ value, onChange, total, quick, allowDecimal = false, ma
     else if (e.key === 'Escape' && value) { e.preventDefault(); e.stopPropagation(); onChange(''); }
   };
 
+  const box = useRef<HTMLDivElement>(null);
+  const latest = useRef(onKey);
+  latest.current = onKey;
+  useEffect(() => {
+    if (!captureTyping) return;
+    const h = (e: globalThis.KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || (el && box.current?.contains(el))) return; // the pad's own handler already took it
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (e.key === 'Escape') return; // Escape keeps closing the sheet
+      latest.current(e as unknown as KeyboardEvent);
+    };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, [captureTyping]);
+
   const tendered = parseRupees(value) ?? 0n;
   const totalPaise = total === undefined ? null : BigInt(Math.round(Number(total)));
   const diff = totalPaise === null ? null : tendered - totalPaise;
@@ -59,7 +78,7 @@ export function Keypad({ value, onChange, total, quick, allowDecimal = false, ma
   return (
     // The group handles typed digits so a cashier with a keyboard never has to click keys.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <div className="ch-keypad" role="group" aria-label={label} onKeyDown={onKey}>
+    <div ref={box} className="ch-keypad" role="group" aria-label={label} onKeyDown={onKey}>
       <div className="ch-keypad__display" role="status" aria-live="polite">
         <div className="ch-keypad__row"><span>{t(locale, 'pad.tendered')}</span><strong>{amount(tendered, value.includes('.'))}</strong></div>
         {diff !== null ? (

@@ -8,7 +8,7 @@ import { Lock, WifiOff } from "lucide-react";
 import { Card, EmptyState, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { auth } from "@/lib/api";
 import { useTaxConfig } from "@/lib/taxConfig";
-import { isAdminRole, useRole } from "@/lib/useRole";
+import { isAdminRole, useCan, useRole } from "@/lib/useRole";
 import { ShiftOpenBanner } from "@/components/shell/shift-banner";
 import { TodayView } from "./TodayView";
 import { ZDetail, ZHistory } from "./History";
@@ -39,6 +39,7 @@ export function EndOfDay() {
   const pathname = usePathname();
   const params = useSearchParams();
   const role = useRole();
+  const { feature, ready: capsReady } = useCan();
   const online = useOnline();
   const cfg = useTaxConfig();
   const zId = params.get("z");
@@ -48,6 +49,13 @@ export function EndOfDay() {
 
   if (role === null) return <EndOfDayFallback />;
   if (!isAdminRole(role)) return <Blocked />;
+  if (capsReady && !feature("end_of_day")) {
+    return (
+      <Card className="mx-auto mt-6 max-w-lg">
+        <EmptyState icon={<Lock />} title="End of day is switched off" hint="The owner can switch it on again in Manage > Features." />
+      </Card>
+    );
+  }
 
   return (
     <>

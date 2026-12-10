@@ -14,6 +14,7 @@ import type { Customer, DiningTable, OrderType, TableStatus } from "@/lib/types"
 import { useCan } from "@/lib/useRole";
 import { formatCurrency } from "@/lib/money";
 import { AREA_LABEL } from "@/lib/tableWhere";
+import { minutesOpen, useTableAlert } from "@/lib/tableAlert";
 
 const COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
 const ALL_TYPE_OPTIONS: { value: OrderType; label: string; icon: ReactNode }[] = [
@@ -63,15 +64,32 @@ export function OrderTypePicker({ value, onChange, disabled }: { value: OrderTyp
 const AREA_NAME: Partial<Record<OrderType, string>> = AREA_LABEL; // the same words everywhere: Indoor / Outdoor
 const natural = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true, sensitivity: "base" });
 
-/** One line under a table's name: its live state (C-02), or the other unplaced bill holding it. */
-function tableLine(t: DiningTable, st: TableStatus | undefined, other: string[] | undefined, currency: string): { text: string; busy: boolean } {
-  if (other?.length) return { text: `also ${other.join(", ")}`, busy: true };
-  if (!st || st.status === "free") return { text: "Free", busy: false };
-  if (st.status === "reserved") return { text: "Reserved", busy: false };
+/** "42m" / "1h05m": how long a table has been occupied, short enough for the table tile. */
+const shortTime = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`);
+
+/** One line under a table's name: its live state (C-02) with the items and how long it has been occupied, or the other unplaced bill holding it.
+ *  `long`: occupied past the Manage > Restaurant > Table timing limit. `title`: the full wording (with the amount) for the tooltip. */
+function tableLine(t: DiningTable, st: TableStatus | undefined, other: string[] | undefined, currency: string, nowMs: number, limitMin: number): { text: string; busy: boolean; long: boolean; title?: string } {
+  if (other?.length) return { text: `also ${other.join(", ")}`, busy: true, long: false };
+  if (!st || st.status === "free") return { text: "Free", busy: false, long: false };
+  if (st.status === "reserved") return { text: "Reserved", busy: false, long: false };
   const items = st.orders.reduce((n, o) => n + (o.item_count ?? 0), 0);
   const total = st.orders.reduce((n, o) => n + Number(o.subtotal ?? 0), 0);
-  if (st.status === "bill_requested") return { text: "Bill asked", busy: true };
-  return { text: items ? `${items} ${items === 1 ? "item" : "items"} · ${formatCurrency(total.toFixed(2), currency)}` : "Has order", busy: true };
+  const mins = minutesOpen(st.orders.map((o) => o.opened_at), nowMs);
+  const long = mins !== null && mins >= limitMin;
+  const amount = formatCurrency(total.toFixed(2), currency);
+  const itemsText = `${items} ${items === 1 ? "item" : "items"}`;
+  const title = `Table ${t.label}: ${items ? `${itemsText} · ${amount}` : "has an order"}${mins !== null ? ` · occupied ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}${long ? " (running long)" : ""}` : ""}`;
+  if (st.status === "bill_requested") return { text: mins !== null ? `Bill asked · ${shortTime(mins)}` : "Bill asked", busy: true, long, title };
+  if (!items) return { text: mins !== null ? `Has order · ${shortTime(mins)}` : "Has order", busy: true, long, title };
+  return { text: mins !== null ? `${itemsText} · ${shortTime(mins)}` : `${itemsText} · ${amount}`, busy: true, long, title };
+}
+
+/** The current time, refreshed every 30 seconds, so the minutes on the table tiles keep counting. */
+function useNowMs(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
+  return now;
 }
 
 /**
@@ -85,10 +103,12 @@ export function TablePicker({ tables, value, onChange, disabled, claims, status,
   status?: Map<string, TableStatus>; currency?: string; startOpen?: boolean;
 }) {
   const [open, setOpen] = useState(startOpen);
+  const nowMs = useNowMs();
+  const limitMin = useTableAlert();
   if (tables.length === 0) return <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-fg">No tables set up yet. Add tables in Manage, Tables.</p>;
   const chosen = tables.find((t) => t.id === value);
   if (chosen && !open) {
-    const line = tableLine(chosen, status?.get(chosen.id), undefined, currency);
+    const line = tableLine(chosen, status?.get(chosen.id), undefined, currency, nowMs, limitMin);
     return (
       <div role="group" aria-label="Table" className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/60 pl-1" data-testid="table-chosen">
         {/* The chosen table stays pressed: tapping it again changes nothing (C-08). */}
@@ -114,14 +134,14 @@ export function TablePicker({ tables, value, onChange, disabled, claims, status,
             <div className="grid grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))] gap-2">
               {tables.filter((t) => t.area === area).sort((a, b) => natural(a.label, b.label)).map((t) => {
                 const on = t.id === value;
-                const line = tableLine(t, status?.get(t.id), claims?.get(t.id), currency);
+                const line = tableLine(t, status?.get(t.id), claims?.get(t.id), currency, nowMs, limitMin);
                 return (
-                  <button key={t.id} type="button" disabled={disabled} aria-pressed={on} data-table={t.label}
+                  <button key={t.id} type="button" disabled={disabled} aria-pressed={on} data-table={t.label} title={line.title} data-long={line.long ? "" : undefined}
                     onClick={() => { setOpen(false); if (!on) onChange(t.id); }}
                     className={cn("flex min-h-14 min-w-0 flex-col items-center justify-center rounded-xl border px-1.5 text-sm font-bold transition-[background-color,transform] active:scale-[0.96] disabled:opacity-60",
-                      on ? "border-2 border-brand bg-primary-soft/40 text-fg" : line.busy ? "border-warning/60 bg-warning-soft text-fg hover:bg-warning-soft/70" : "border-border-strong bg-surface text-fg hover:bg-surface-2")}>
+                      on ? "border-2 border-brand bg-primary-soft/40 text-fg" : line.long ? "border-danger/60 bg-danger-soft text-fg hover:bg-danger-soft/70" : line.busy ? "border-warning/60 bg-warning-soft text-fg hover:bg-warning-soft/70" : "border-border-strong bg-surface text-fg hover:bg-surface-2")}>
                     <span className="block"><span className="sr-only">Table </span>{on && <Check aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />}{t.label}</span>
-                    <span className={cn("max-w-full truncate text-[0.68rem] font-medium", line.busy ? "text-warning-fg" : "text-fg-subtle")}>{line.text}</span>
+                    <span className={cn("max-w-full truncate text-[0.68rem] font-medium", line.long ? "text-danger-fg" : line.busy ? "text-warning-fg" : "text-fg-subtle")}>{line.text}</span>
                   </button>
                 );
               })}

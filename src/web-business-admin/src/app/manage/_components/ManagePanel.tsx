@@ -17,6 +17,7 @@ import { DeliveryTab } from "./DeliveryTab";
 import { DispatchTab } from "./DispatchTab";
 import { PaymentsTab } from "./PaymentsTab";
 import { ReconciliationTab } from "./ReconciliationTab";
+import { OrderHistoryCard } from "./OrderHistoryCard";
 import { FeaturesTab } from "./FeaturesTab";
 import { ManageProvider } from "./manage-context";
 import { MANAGE_MSG } from "./shell-messages";
@@ -38,7 +39,7 @@ import { DailyReportEmail } from "./DailyReportEmail";
 import { DevicesTab } from "./DevicesTab";
 import { ReviewsTab } from "./ReviewsTab";
 
-type TabId = "overview" | "menu" | "tables" | "reviews" | "customers" | "recipes" | "inventory" | "suppliers" | "staff" | "restaurant" | "billing" | "features" | "printers" | "devices" | "delivery" | "dispatch" | "payments" | "reconciliation" | "system";
+type TabId = "overview" | "menu" | "tables" | "reviews" | "customers" | "recipes" | "inventory" | "suppliers" | "staff" | "restaurant" | "billing" | "features" | "printers" | "devices" | "delivery" | "dispatch" | "payments" | "reconciliation" | "history" | "system";
 /** The tab ids; which of them (and which of the screens that have their own page) this user is offered is decided by components/shell/nav-model (MANAGE_ENTRIES). */
 const IDS = new Set<string>(MANAGE_ENTRIES.filter((e) => e.kind === "tab").map((e) => e.id));
 /** Old section names that still resolve (bookmarks, redirects from /purchases, /audit ...). */
@@ -136,7 +137,7 @@ export function ManagePanel() {
   const may = (p: string) => canOf(caps, p);
   const visible = tabs;
   // English only (docs/DECISIONS.md): the new section has no translated catalog entry.
-  const tabLabel = (id: string) => (id === "billing" ? "Billing" : id === "features" ? "Features" : id === "devices" ? "Devices" : id === "payments" ? "Online payments" : id === "reconciliation" ? "Finance / Reconciliation" : id === "dispatch" ? "Dispatch" : t(`tab_${id}`));
+  const tabLabel = (id: string) => (id === "billing" ? "Billing" : id === "features" ? "Features" : id === "devices" ? "Devices" : id === "payments" ? "Online payments" : id === "reconciliation" ? "Finance / Reconciliation" : id === "dispatch" ? "Dispatch" : id === "history" ? "Order history" : t(`tab_${id}`));
   const current = visible.find((t) => t.id === tab) ?? visible[0];
   // Small attention counts on the panel, like the original: dishes without a recipe, low stock.
   const attention: Record<string, number> = summary ? { recipes: summary.inventory_items > 0 ? summary.items_without_recipe : 0, inventory: summary.low_stock } : {};
@@ -179,6 +180,7 @@ export function ManagePanel() {
               {tab === "dispatch" && <DispatchTab />}
               {tab === "payments" && <PaymentsTab />}
               {tab === "reconciliation" && <ReconciliationTab />}
+              {tab === "history" && <OrderHistoryCard />}
               {tab === "system" && <SystemTab view={view} />}
             </motion.div>
           </AnimatePresence>

@@ -402,16 +402,29 @@ export function usePosActions(store: Store, tax: Tax, labelOf: (t: Ticket) => st
     toast.message("Showing the bill that was already made", { description: "The new discount was not added. Ask a manager to change the bill if needed." });
   });
 
-  /** Remove a line of a placed order the kitchen has not been sent yet (server DELETE; the last line cannot go). */
-  const removePlacedLine = (id: string, key: string) => guard(id, async () => {
+  /** Remove the dish rows `keys` (identical lines shown as one) of a placed order, also after the kitchen has them (server DELETE per line). Removing the only dish cancels the order: resolves true then, so the screen drops the ticket. */
+  const removePlacedLine = (id: string, keys: string[]) => guard(id, async (): Promise<boolean> => {
     const t = get(id);
     const o = t?.order;
-    const lineId = o?.lineIds?.[key];
-    if (!t || !o?.id || !lineId) return;
-    const fresh: Order = await api.removeOrderLine(o.id, lineId);
-    const { [key]: _gone, ...lineIds } = o.lineIds ?? {}; void _gone;
-    patch(id, (x) => ({ ...x, lines: x.lines.filter((l) => l.key !== key), order: x.order && { ...x.order, subtotal: fresh.subtotal, lines: x.order.lines.filter((l) => l.key !== key), lineIds } }));
+    if (!t || !o?.id || keys.length === 0) return false;
+    let lineIds = { ...(o.lineIds ?? {}) };
+    let subtotal = o.subtotal;
+    const gone = new Set<string>();
+    try {
+      for (const key of keys) {
+        const lineId = lineIds[key];
+        if (!lineId) continue;
+        const fresh: Order = await api.removeOrderLine(o.id, lineId);
+        subtotal = fresh.subtotal;
+        if (fresh.status === "cancelled") { toast.success("Order cancelled", { description: `${labelOf(t)}: the only dish was removed` }); return true; }
+        delete lineIds[key];
+        gone.add(key);
+      }
+    } finally {
+      if (gone.size > 0) patch(id, (x) => ({ ...x, lines: x.lines.filter((l) => !gone.has(l.key)), order: x.order && { ...x.order, subtotal, lines: x.order.lines.filter((l) => !gone.has(l.key)), lineIds } }));
+    }
     toast.success("Dish removed from the order", { description: labelOf(t) });
+    return false;
   });
 
   /** "Change table" on a placed dine-in order (POST /orders/{id}/transfer; a busy table is a 409 with the merge hint). */

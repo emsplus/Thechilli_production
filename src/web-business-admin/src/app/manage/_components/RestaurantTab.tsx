@@ -13,6 +13,7 @@ import { countryInfo, normaliseTaxNumber, taxNumberError } from "@/lib/countries
 import { stateOfGstin } from "@/lib/gstStates";
 import { GstSettingsCard } from "./GstSettingsCard";
 import { KitchenTargetCard } from "./KitchenTargetCard";
+import { TableTimeCard } from "./TableTimeCard";
 import { SlipWidthCard } from "./SlipWidthCard";
 import { KitchenStatusCard } from "./KitchenStatusCard";
 import { PaymentMethodsCard } from "./PaymentMethodsCard";
@@ -203,6 +204,7 @@ export function RestaurantTab() {
         <KitchenStatusCard />
         <PaymentMethodsCard />
         <KitchenTargetCard />
+        <TableTimeCard />
         <SlipWidthCard />
         <NotificationsCard />
       </div>
