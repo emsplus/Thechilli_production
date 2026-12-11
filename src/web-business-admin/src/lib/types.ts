@@ -19,6 +19,8 @@ export interface Restaurant {
   kitchen_target_minutes?: number;
   /** An occupied table shows as "running long" after this many minutes (10-480, default 60). */
   table_alert_minutes?: number;
+  /** The counter screen computers open by default ("modern" = menu beside the order, "traditional" = the table floor first). */
+  pos_design?: "modern" | "traditional";
   /** Paper width of the thermal bill / KOT slips in mm (58 or 80, default 80); the browser print area follows it. */
   slip_width_mm?: 58 | 80;
   /** The width actually used: from the outlet's printer columns (32 = 58 mm), else `slip_width_mm`. */
@@ -94,7 +96,7 @@ export interface TableStatus { table_id: string; label: string; seats: number; a
  * balance_due / table_area filled; requested_by_name = the waiter who asked). */
 export interface BillRequest { kind?: "bill_request" | "payment_reminder"; bill_id?: string | null; invoice_number?: string | null; balance_due?: string | null; table_area?: string | null; order_id: string; table_id: string | null; table_label: string | null; token_number: number | null; requested_at: string;
   requested_by: string | null; requested_by_name: string | null; waiter_id: string | null; waiter_name: string | null; item_count: number; subtotal: string; note: string | null }
-export interface Payment { id: string; method: BillPaymentMethod; amount: string }
+export interface Payment { id: string; method: BillPaymentMethod; amount: string; label?: string | null }
 export interface Refund { id: string; credit_note_number: string; amount: string; tax_amount: string; reason: string; kind?: "refund" | "amendment"; payout_amount?: string; payout_method?: string | null }
 export interface Bill {
   id: string; order_id: string; invoice_number: string; seller_name: string; seller_trn: string | null;

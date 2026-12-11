@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { adoptServerTarget } from "./kitchenTarget";
+import { adoptServerPosDesign } from "./posDesign";
 import { adoptServerTableAlert } from "./tableAlert";
 import { api } from "@/lib/api";
 import { timezoneLabel } from "./timezoneLabel";
@@ -38,6 +39,7 @@ function load(): Promise<RestaurantMeta | null> {
       applySlipWidth(r.slip_width_effective_mm ?? r.slip_width_mm);
       adoptServerTarget(r as { kitchen_target_minutes?: number | null }); // once pos-service stores the kitchen target
       adoptServerTableAlert(r as { table_alert_minutes?: number | null });
+      adoptServerPosDesign(r.pos_design);
       return m;
     })
     .catch(() => null)

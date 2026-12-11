@@ -91,6 +91,7 @@ class Restaurant(Base, TimestampMixin):
                           name="ck_restaurants_business_types"),
                       CheckConstraint("kitchen_target_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_target_minutes"),
                       CheckConstraint("table_alert_minutes BETWEEN 10 AND 480", name="ck_restaurants_table_alert_minutes"),
+                      CheckConstraint("pos_design IN ('modern', 'traditional')", name="ck_restaurants_pos_design"),
                       CheckConstraint("kitchen_status_mode IN ('kot_only', 'track')", name="ck_restaurants_kitchen_status_mode"),
                       CheckConstraint("kitchen_display_minutes BETWEEN 5 AND 120", name="ck_restaurants_kitchen_display_minutes"),
                       CheckConstraint("slip_width_mm IN (58, 80)", name="ck_restaurants_slip_width_mm"))
@@ -165,6 +166,8 @@ class Restaurant(Base, TimestampMixin):
     kitchen_display_minutes: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
     # Table timing: a table whose order has been open longer than this many minutes shows as "running long" (POS table picker).
     table_alert_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    # The counter screen computers open by default: "modern" (menu beside the order) or "traditional" (the table floor first).
+    pos_design: Mapped[str] = mapped_column(String(12), default="modern", server_default="modern")
     # Nobody in the kitchen to tap Done: a ticket finishes by itself this many minutes after it arrived (0 = off, the default; max 180).
     # KOT-only: marked Done; Track: marked Ready. Applied lazily whenever tickets are read (kitchen.auto_finish).
     kitchen_auto_done_minutes: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
@@ -668,6 +671,7 @@ class Payment(Base):
     idempotency_key: Mapped[uuid.UUID] = mapped_column()
     method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod, name="payment_method"))
     amount: Mapped[Decimal] = mapped_column(MONEY)
+    label: Mapped[str | None] = mapped_column(String(20))  # marketplace that paid ("Swiggy" / "Zomato" / "Dineout"); only with method "other"
     created_by: Mapped[uuid.UUID] = fk("users")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     bill: Mapped[Bill] = relationship(back_populates="payments")

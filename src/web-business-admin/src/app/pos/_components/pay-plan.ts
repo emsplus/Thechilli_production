@@ -4,8 +4,10 @@ import type { PaymentMethod } from "@/lib/types";
 /** What the cashier can pick. UPI is booked as the server's "upi" method (pos-service phase1/integration has it). A build against an
  * older server without UPI sets NEXT_PUBLIC_API_HAS_UPI=0 and UPI is then booked as "other"; the UI says UPI either way. */
 export const UPI_NATIVE = process.env.NEXT_PUBLIC_API_HAS_UPI !== "0";
-export type TenderKind = "cash" | "card" | "upi";
-export const API_METHOD: Record<TenderKind, PaymentMethod> = { cash: "cash", card: "card", upi: UPI_NATIVE ? "upi" : "other" };
+export type TenderKind = "cash" | "card" | "upi" | "swiggy" | "zomato";
+/** Swiggy / Zomato paid the restaurant (the platform settles later): booked as "other" with a label that the bill shows. */
+export const API_METHOD: Record<TenderKind, PaymentMethod> = { cash: "cash", card: "card", upi: UPI_NATIVE ? "upi" : "other", swiggy: "other", zomato: "other" };
+export const MARKETPLACE_LABEL: Partial<Record<TenderKind, "Swiggy" | "Zomato">> = { swiggy: "Swiggy", zomato: "Zomato" };
 
 export interface PayLine { kind: TenderKind; /** Amount applied to the bill. */ amount: string; /** Cash handed over (cash lines only). */ tendered?: string; key: string }
 

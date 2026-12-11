@@ -157,3 +157,18 @@ def test_a_listed_order_can_be_opened(shop):
     d = d.json()
     assert d["lines"][0]["name"] == "Thali" and d["payments"][0]["method"] == "upi" and d["invoice"] == t["items"][0]["invoice"]
     assert c.get(f"/api/v1/restaurant/order-history/{uuid.uuid4()}", headers=h).status_code == 404
+
+
+def test_marketplace_payment_is_a_labelled_other(shop):
+    """Paid by Swiggy / Zomato: method other + a label (shown on the bill); a label on any other method is refused."""
+    c, h, item = shop
+    o = c.post("/api/v1/orders", headers=h, json={"client_uuid": str(uuid.uuid4()), "order_type": "takeaway", "lines": [{"item_id": item["id"], "quantity": 1}]}).json()
+    b = c.post(f"/api/v1/orders/{o['id']}/bill", headers=h).json()
+    bad = c.post(f"/api/v1/bills/{b['id']}/payments", headers=h, json={"idempotency_key": str(uuid.uuid4()), "method": "cash", "amount": b["total"], "label": "Swiggy"})
+    assert bad.status_code == 422
+    junk = c.post(f"/api/v1/bills/{b['id']}/payments", headers=h, json={"idempotency_key": str(uuid.uuid4()), "method": "other", "amount": b["total"], "label": "Nope"})
+    assert junk.status_code == 422
+    ok = c.post(f"/api/v1/bills/{b['id']}/payments", headers=h, json={"idempotency_key": str(uuid.uuid4()), "method": "other", "amount": b["total"], "label": "Swiggy"})
+    assert ok.status_code == 201 and ok.json()["label"] == "Swiggy" and ok.json()["method"] == "other"
+    pdf = c.get(f"/api/v1/bills/{b['id']}/receipt.pdf", headers=h)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")

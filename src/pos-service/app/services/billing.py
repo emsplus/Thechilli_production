@@ -701,7 +701,7 @@ def _commit_idempotent(db: Session) -> None:
 
 
 def add_payment(db: Session, p, bill_id: uuid.UUID, key: uuid.UUID, method: PaymentMethod,
-                amount: Decimal, client_at: business_time.ClientTime | None = None) -> Payment:
+                amount: Decimal, client_at: business_time.ClientTime | None = None, label: str | None = None) -> Payment:
     lock_activity(db, row_outlet(db, Bill, bill_id, p.restaurant_id))
     # serialises concurrent payments. populate_existing: a caller (the offline sync replay) may already hold this bill with its
     # payments loaded BEFORE the lock; without a refresh paid_total() below would see that stale list and two racing devices
@@ -748,12 +748,12 @@ def add_payment(db: Session, p, bill_id: uuid.UUID, key: uuid.UUID, method: Paym
             paid_at = max(paid_at, opened)
         paid_at = min(paid_at, posted)
     pay = Payment(restaurant_id=p.restaurant_id, outlet_id=bill.outlet_id, bill_id=bill.id, idempotency_key=key,
-                  method=method, amount=amount, created_by=p.user_id, created_at=paid_at)
+                  method=method, amount=amount, label=label if method == PaymentMethod.other else None, created_by=p.user_id, created_at=paid_at)
     db.add(pay)
     if client_at is not None:
         db.flush()
         business_time.record(db, p, "payment", pay.id, client_at, paid_at, posted, ignored)
-    audit.record(db, p, "payment.add", "bill", bill.id, {"amount": str(amount), "method": method.value})
+    audit.record(db, p, "payment.add", "bill", bill.id, {"amount": str(amount), "method": method.value, **({"label": label} if label else {})})
     if paid_total(bill) + amount >= bill.total:  # settled: the waiter's "remind the counter" alert is answered
         paid_order = db.get(Order, bill.order_id)
         if paid_order is not None and paid_order.bill_requested_at is not None:

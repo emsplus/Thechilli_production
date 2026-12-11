@@ -2,22 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { ArrowLeft, Lock, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { Card, EmptyState } from "@/components/ui";
 import { toast, useConfirm } from "@/components/ui";
-import { Sheet } from "@chilli/ui";
+import { Button, Dialog, Sheet } from "@chilli/ui";
 import { CancelOrderDialog } from "@/components/pos/CancelOrderDialog";
 import { OpenOrdersStrip, type OpenOrderChip, type OpenOrderStatus } from "@/components/pos";
 import { markBillRequestsRead } from "@/lib/billRequests";
 import { api, mediaUrl } from "@/lib/api";
 import { flyToCart } from "@/lib/fly-to-cart";
+import { formatCurrency } from "@/lib/money";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useSyncStatus } from "@/lib/useSyncStatus";
 import { isAdminRole, useCan, useRole } from "@/lib/useRole";
 import { allowedType } from "@/lib/business";
 import { discountLimitFor } from "./_components/discountPreview";
-import type { DiscountInput, MenuItem, Order, OrderType } from "@/lib/types";
+import type { DiningTable, DiscountInput, MenuItem, Order, OrderType } from "@/lib/types";
+import { usePosDesign } from "@/lib/posDesign";
+import { TableFloor } from "./_components/TableFloor";
 import { CounterStrip } from "./_components/CounterStrip";
 import { MenuPanel } from "./_components/MenuPanel";
 import { MobileCartBar } from "./_components/MobileCartBar";
@@ -64,6 +67,12 @@ function Counter() {
   const { get, all, patch, create, remove, setActive, isBusy, activeRef } = store; // stable callbacks
   const [sheetOpen, setSheetOpen] = useState(false);
   const [cancelFor, setCancelFor] = useState<string | null>(null);
+  // Counter design (computer / laptop only): "traditional" opens on the table floor; the order window follows a tap on a table.
+  const design = usePosDesign();
+  const lg = useMediaQuery("(min-width: 1024px)");
+  const traditional = design === "traditional" && lg;
+  const [floor, setFloor] = useState(true); // traditional: the table floor is showing (false = the order window)
+  const [pickOrder, setPickOrder] = useState<{ table: DiningTable; orders: { order_id: string; item_count: number; subtotal: string | number; bill_id?: string | null }[] } | null>(null);
 
   const role = useRole();
   const currency = menu.tax?.currency ?? "";
@@ -269,6 +278,80 @@ function Counter() {
       return tid;
     } catch (e) { toast.error(e instanceof ApiError && e.status === 0 ? "No internet connection" : "Could not open that order", { description: "Please try again." }); return null; }
   }, [get, openServerOrder, remove, menu.tables]);
+
+  // ---- traditional design: table floor -> order window ----
+  const openOrderById = useCallback(async (orderId: string, billId?: string | null): Promise<void> => {
+    const mine = localOrderIds.get(orderId);
+    if (mine) { setActive(mine); setFloor(false); return; }
+    try {
+      const o = (await api.orders()).find((x) => x.id === orderId);
+      if (!o) { toast.error("That order is no longer open", { description: "The table list will refresh." }); void tableStatus.refresh(); return; }
+      const tid = openServerOrder(o);
+      if (tid) {
+        setFloor(false);
+        if (billId) void act.adoptBill(tid, billId); // the bill is already made: land straight on its payment
+      }
+    } catch (e) { toast.error(e instanceof ApiError && e.status === 0 ? "No internet connection" : "Could not open that order", { description: "Please try again." }); }
+  }, [localOrderIds, setActive, openServerOrder, tableStatus, act]);
+
+  /** A new ticket on this table (an empty draft is reused; a draft already holding the table is simply opened). */
+  const startOnTable = useCallback((t: DiningTable) => {
+    const held = all().find((x) => !x.order && x.tableId === t.id && stageOf(x) === "draft");
+    if (held) { setActive(held.id); setFloor(false); return; }
+    const id = all().find(isEmptyDraft)?.id ?? openNew();
+    if (!id) return;
+    patch(id, (x) => ({ ...x, type: t.area, tableId: t.id, secondOrder: false }));
+    setActive(id);
+    setFloor(false);
+  }, [all, openNew, patch, setActive]);
+
+  const pickTable = useCallback((t: DiningTable) => {
+    const st = tableStatus.byId.get(t.id);
+    const orders = st && st.status !== "free" && st.status !== "reserved" ? st.orders : [];
+    if (orders.length === 1) void openOrderById(orders[0].order_id, orders[0].bill_id);
+    else if (orders.length > 1) setPickOrder({ table: t, orders });
+    else startOnTable(t);
+  }, [tableStatus.byId, openOrderById, startOnTable]);
+
+  /** A second, separate order on a table that already has one (two groups at one table, separate bills). */
+  const startSubOrder = useCallback((t: DiningTable) => {
+    setPickOrder(null);
+    const held = all().find((x) => !x.order && x.tableId === t.id && stageOf(x) === "draft");
+    const id = held?.id ?? all().find(isEmptyDraft)?.id ?? openNew();
+    if (!id) return;
+    patch(id, (x) => ({ ...x, type: t.area, tableId: t.id, secondOrder: true }));
+    setActive(id);
+    setFloor(false);
+  }, [all, openNew, patch, setActive]);
+
+  const startTakeaway = useCallback(() => {
+    const id = all().find(isEmptyDraft)?.id ?? openNew();
+    if (!id) return;
+    patch(id, (x) => ({ ...x, type: allowedType("takeaway", biz), tableId: "", secondOrder: false }));
+    setActive(id);
+    setFloor(false);
+  }, [all, openNew, patch, setActive, biz]);
+
+  // After Place order / Add to order / payment the traditional design returns to the table floor by itself.
+  // Not on "placed": the kitchen ticket (KOT) must have gone first. With the kitchen printer on automatic, Place order / Add to order send it
+  // by themselves; otherwise staff tap "Send to kitchen". The floor comes back as soon as the KOT is sent, or when the bill is paid.
+  const watch = useRef<{ id: string | null; stage: string; kot: boolean }>({ id: null, stage: "draft", kot: false });
+  useEffect(() => {
+    const now = { id: active?.id ?? null, stage: active ? stageOf(active) : "draft", kot: active?.kot != null };
+    const was = watch.current;
+    watch.current = now;
+    if (!traditional || floor || !active || was.id !== now.id) return;
+    const kotSent = was.stage === "placed" && !was.kot && now.kot && now.stage === "kitchen"; // placed -> kitchen: a running order opened from the floor (already in the kitchen) must not bounce back
+    const paid = was.stage !== "paid" && now.stage === "paid";
+    if (kotSent || paid) { setFloor(true); setSheetOpen(false); void tableStatus.refresh(); }
+  }, [traditional, floor, active, tableStatus]);
+
+  /** Tables holding a draft that was never placed (its dishes would otherwise be forgotten behind the floor). */
+  const drafts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of tickets) if (!t.order && t.tableId && itemCount(t.lines) > 0) m.set(t.tableId, (m.get(t.tableId) ?? 0) + itemCount(t.lines));
+    return m;
+  }, [tickets]);
 
   /** Undo of a voice "done" add: the dishes it added come off that ticket again (the cart, or the new items of a placed order). */
   const undoVoice = useCallback((ticketId: string, lines: VoiceApply["lines"]) => {
@@ -527,7 +610,15 @@ function Counter() {
       <h1 className="sr-only">Chilli Agent</h1>
       <ShiftOpenBanner />
       {!wide && openStrip}
+      {traditional && !floor && (
+        <div className="flex min-h-9 items-center" data-testid="design-bar">
+          <Button variant="secondary" size="sm" iconStart={<ArrowLeft />} onClick={() => setFloor(true)} data-testid="back-to-tables">Tables</Button>
+        </div>
+      )}
 
+      {traditional && floor ? (
+        <TableFloor tables={menu.tables} status={tableStatus.byId} currency={currency} drafts={drafts} onPick={pickTable} onSubOrder={startSubOrder} onTakeaway={startTakeaway} />
+      ) : (
       <div className="min-h-0 min-w-0 flex-1 md:flex md:gap-4">
         {/* The open-orders strip sits above the menu column only, so the order panel runs the full height beside it. */}
         <div className="@container/menucol flex min-h-0 min-w-0 flex-col gap-3 md:h-full md:flex-1">
@@ -555,6 +646,7 @@ function Counter() {
           </>
         )}
       </div>
+      )}
 
       <ModifierPicker state={editLine} groups={menu.groups} currency={currency} onClose={() => setEditLine(null)}
         onPick={(v, mods) => {
@@ -586,6 +678,19 @@ function Counter() {
         note={noteFor} onNoteClose={() => setNoteFor(null)}
         onNoteSave={(text) => { if (noteFor) patch(noteFor.ticketId, (x) => (noteFor.more ? { ...x, more: setLineNote(x.more ?? [], noteFor.key, text) } : { ...x, lines: setLineNote(x.lines, noteFor.key, text) })); setNoteFor(null); }}
         soldOut={soldOut} canMarkSoldOut={isAdminRole(role) || role === "cashier"} signedOut={signedOut} />
+      <Dialog open={pickOrder !== null} onOpenChange={(o) => { if (!o) setPickOrder(null); }} title={pickOrder ? `Table ${pickOrder.table.label} has ${pickOrder.orders.length} orders` : "Orders"}
+        description="Which one do you want to open?">
+        <ul className="space-y-2 pb-3">
+          {pickOrder?.orders.map((o, i) => (
+            <li key={o.order_id}>
+              <Button variant="secondary" className="w-full justify-between" onClick={() => { const id = o.order_id, bill = o.bill_id; setPickOrder(null); void openOrderById(id, bill); }}>
+                <span>Order {i + 1} · {o.item_count} {o.item_count === 1 ? "item" : "items"}</span><span className="tnum">{formatCurrency(Number(o.subtotal ?? 0).toFixed(2), currency)}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {pickOrder && <Button variant="primary" className="mb-3 w-full" iconStart={<Plus />} onClick={() => startSubOrder(pickOrder.table)}>New sub-order (separate bill)</Button>}
+      </Dialog>
       <CancelOrderDialog open={cancelFor !== null} onOpenChange={(o) => { if (!o) setCancelFor(null); }}
         subject={cancelTicket?.order ? (cancelTicket.order.offline ? offlineRef(cancelTicket.order) : labelOf(cancelTicket)) : "This order"}
         onConfirm={async (reason) => { if (!cancelFor) return; await act.cancelServerOrder(cancelFor, reason); const id = cancelFor; setCancelFor(null); remove(id); setSheetOpen(false); }} />

@@ -20,11 +20,11 @@ import { combinedDiscount, estimateOffers } from "@/lib/modifiers";
 import type { CartLine } from "./types";
 import { tryComputeInvoice } from "@/lib/taxEstimate";
 import { walletBlock } from "@/lib/billing";
-import { API_METHOD, type PayLine, type TenderKind } from "./pay-plan";
+import { API_METHOD, MARKETPLACE_LABEL, type PayLine, type TenderKind } from "./pay-plan";
 import { offlineRef, type KotPrint, type LocalOrder, type Tax, type Ticket } from "./types";
 import type { useTickets } from "./useTickets";
 
-const PAID_BY: Record<TenderKind, string> = { cash: "in cash", card: "by card", upi: "by UPI" };
+const PAID_BY: Record<TenderKind, string> = { cash: "in cash", card: "by card", upi: "by UPI", swiggy: "by Swiggy", zomato: "by Zomato" };
 
 type Store = ReturnType<typeof useTickets>;
 
@@ -320,7 +320,7 @@ export function usePosActions(store: Store, tax: Tax, labelOf: (t: Ticket) => st
     let booked = 0;
     try {
       for (const l of lines) {
-        await api.pay(bill.id, { idempotency_key: l.key, method: API_METHOD[l.kind], amount: l.amount });
+        await api.pay(bill.id, { idempotency_key: l.key, method: API_METHOD[l.kind], amount: l.amount, ...(MARKETPLACE_LABEL[l.kind] ? { label: MARKETPLACE_LABEL[l.kind] } : {}) });
         booked++;
       }
     } catch (e) {

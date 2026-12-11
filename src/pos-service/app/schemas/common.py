@@ -398,6 +398,7 @@ class RestaurantOut(ORM):
     bill_amend_days: int = 30
     allow_negative_stock: bool = True
     kitchen_target_minutes: int = 15  # minutes after which a kitchen ticket / open order shows as late (5-120)
+    pos_design: Literal["modern", "traditional"] = "modern"  # the counter screen computers open by default (PUT /restaurant, owner)
     table_alert_minutes: int = 60  # an occupied table shows as "running long" after this many minutes (10-480)
     upi_vpa: str | None = None  # UPI id for static QR codes (PUT /restaurant/upi); null = not set
     slip_width_mm: int = 80  # fallback paper width (58 / 80) used when the outlet has no printer
@@ -459,6 +460,8 @@ class RestaurantIn(BaseModel):
     kitchen_target_minutes: int | None = Field(default=None, ge=5, le=120)
     # Table timing: minutes after which an occupied table shows as running long (10..480). Omitted = unchanged.
     table_alert_minutes: int | None = Field(default=None, ge=10, le=480)
+    # Default counter screen on computers: modern | traditional. Omitted = unchanged.
+    pos_design: Literal["modern", "traditional"] | None = None
     # Slip paper width in mm (58 or 80). Omitted = unchanged. Owner only (PUT /restaurant).
     slip_width_mm: Literal[58, 80] | None = None
     # Dine-in orders must go to the kitchen before the bill (docs/ORDER_RULES.md). Omitted = unchanged. Default true.
@@ -760,12 +763,20 @@ class PaymentIn(BaseModel):
     idempotency_key: uuid.UUID
     method: PaymentMethod
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    label: Literal["Swiggy", "Zomato", "Dineout"] | None = Field(default=None, description="marketplace that paid; only with method other")
+
+    @model_validator(mode="after")
+    def _label_needs_other(self):
+        if self.label is not None and self.method != PaymentMethod.other:
+            raise ValueError("label is only for method other")
+        return self
 
 
 class PaymentOut(ORM):
     id: uuid.UUID
     method: PaymentMethod
     amount: Decimal
+    label: str | None = None
 
 
 class RefundIn(BaseModel):

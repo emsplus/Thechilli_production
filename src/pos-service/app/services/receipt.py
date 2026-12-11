@@ -538,7 +538,7 @@ def render_receipt(bill: Bill, tz: str, size: str = "thermal", db=None) -> bytes
         elif pay.amount < 0:
             s.pair(f"Returned {pay.method.value.upper()}", fmt(pay.amount))
         else:
-            s.pair(f"Payment {pay.method.value.upper()}", fmt(pay.amount))
+            s.pair(f"Payment {(getattr(pay, 'label', None) or pay.method.value).upper()}", fmt(pay.amount))
     for r in bill.refunds:
         if getattr(r, "kind", "refund") in ("amendment", "void"):
             s.pair(f"Credit note {r.credit_note_number}", f"-{fmt(r.amount)}")

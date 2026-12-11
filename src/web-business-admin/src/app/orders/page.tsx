@@ -206,7 +206,7 @@ function BillDialog({ bill, all, where, onClose, onOpen, onChanged, onPay }: { b
               {groupBillLines(b.lines).map((l, i) => <li key={i} className="flex justify-between gap-3 py-2"><span>{l.quantity} × {l.description}</span><Money value={l.line_total} currency={b.currency} showCurrency={false} /></li>)}
             </ul>
             <BillSummary bill={b} hideHeader />
-            {b.payments.length > 0 && <p className="text-xs text-fg-muted">Payments: {b.payments.map((p) => `${PAY_LABEL[p.method] ?? p.method} ${formatCurrency(p.amount, b.currency)}`).join(", ")}</p>}
+            {b.payments.length > 0 && <p className="text-xs text-fg-muted">Payments: {b.payments.map((p) => `${p.label ?? PAY_LABEL[p.method] ?? p.method} ${formatCurrency(p.amount, b.currency)}`).join(", ")}</p>}
             {voided ? <Badge tone="neutral">Voided</Badge> : superseded ? <Badge tone="neutral">Superseded</Badge> : b.on_credit && Number(b.balance_due) > 0 ? <Badge tone="info">On udhaar (khata)</Badge> : Number(b.balance_due) === 0 ? <Badge tone="success">Paid in full</Badge> : <Badge tone="warning">Awaiting payment</Badge>}
           </div>
         )}

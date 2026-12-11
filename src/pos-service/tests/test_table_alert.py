@@ -41,3 +41,15 @@ def test_default_is_60_and_the_owner_can_change_it(shop):
     assert c.get("/api/v1/auth/me", headers=h).json()["order_rules"]["table_alert_minutes"] == 90
     for bad in (5, 481):
         assert c.put("/api/v1/restaurant", headers=h, json={"name": r["name"], "trn": r["trn"], "address": r["address"], "table_alert_minutes": bad}).status_code == 422
+
+
+def test_default_counter_design_is_modern_and_the_owner_can_set_it(shop):
+    c, h = shop
+    r = c.get("/api/v1/restaurant", headers=h).json()
+    assert r["pos_design"] == "modern"
+    base = {"name": r["name"], "trn": r["trn"], "address": r["address"]}
+    assert c.put("/api/v1/restaurant", headers=h, json={**base, "pos_design": "traditional"}).status_code == 200
+    assert c.get("/api/v1/restaurant", headers=h).json()["pos_design"] == "traditional"
+    assert c.put("/api/v1/restaurant", headers=h, json={**base, "pos_design": "fancy"}).status_code == 422
+    assert c.put("/api/v1/restaurant", headers=h, json=base).status_code == 200  # omitted = unchanged
+    assert c.get("/api/v1/restaurant", headers=h).json()["pos_design"] == "traditional"

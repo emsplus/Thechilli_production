@@ -412,7 +412,7 @@ export const api = {
     return request<BillPreview>(`/orders/${orderId}/bill-preview`, withStepUp({ method: "POST", signal, body: JSON.stringify({ discount: b.discount ?? undefined, service_charge: b.service_charge, ...(b.apply_offers === false ? { apply_offers: false } : {}) }) }));
   },
   taxConfig: () => request<TaxConfig>("/billing/tax-config"),
-  pay: (billId: string, b: { idempotency_key: string; method: PaymentMethod; amount: string }) => post<Payment>(`/bills/${billId}/payments`, b),
+  pay: (billId: string, b: { idempotency_key: string; method: PaymentMethod; amount: string; label?: "Swiggy" | "Zomato" | "Dineout" }) => post<Payment>(`/bills/${billId}/payments`, b),
   bill: (id: string) => request<Bill>(`/bills/${id}`),
   taxRate: () => request<{ name: string; rate_percent: string; currency: string }>("/billing/tax-rate"),
   syncOperations: (operations: SyncOpBody[]) =>
@@ -547,7 +547,7 @@ export const api = {
   features: () => request<import("./types").FeatureAccess[]>("/restaurant/features"),
   /** Owner only: switch granted features on / off. 403 feature_not_entitled when super admin has not granted it; 409 at_least_one_order_type. */
   setFeatures: (features: Record<string, boolean>) => request<import("./types").FeatureAccess[]>("/restaurant/features", { method: "PUT", body: JSON.stringify({ features }) }),
-  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; table_alert_minutes?: number; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number; payment_methods_off?: ("card" | "upi")[] }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
+  updateRestaurant: (b: { name: string; trn: string | null; address: string | null; phone?: string | null; z_report_next_number?: number; vat_registered?: boolean; prices_include_tax?: boolean; service_charge_percent?: string; max_cashier_discount_percent?: string; bill_amend_days?: number; kitchen_target_minutes?: number; table_alert_minutes?: number; pos_design?: "modern" | "traditional"; slip_width_mm?: 58 | 80; kitchen_status_mode?: "kot_only" | "track"; kitchen_display_minutes?: number; kitchen_auto_done_minutes?: number; payment_methods_off?: ("card" | "upi")[] }) => request<Restaurant>("/restaurant", { method: "PUT", body: JSON.stringify(b) }),
   /** Owner: what deleting paid orders of these payment methods and dates would remove (changes nothing). */
   historyOrder: (id: string) => request<OrderHistoryDetail>(`/restaurant/order-history/${id}`),
   historyPreview: (b: { from_date: string; to_date: string; methods: string[] }) => post<OrderHistoryPreview>("/restaurant/order-history/preview", b),

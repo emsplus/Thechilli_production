@@ -69,7 +69,7 @@ const shortTime = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${St
 
 /** One line under a table's name: its live state (C-02) with the items and how long it has been occupied, or the other unplaced bill holding it.
  *  `long`: occupied past the Manage > Restaurant > Table timing limit. `title`: the full wording (with the amount) for the tooltip. */
-function tableLine(t: DiningTable, st: TableStatus | undefined, other: string[] | undefined, currency: string, nowMs: number, limitMin: number): { text: string; busy: boolean; long: boolean; title?: string } {
+export function tableLine(t: DiningTable, st: TableStatus | undefined, other: string[] | undefined, currency: string, nowMs: number, limitMin: number): { text: string; busy: boolean; long: boolean; title?: string } {
   if (other?.length) return { text: `also ${other.join(", ")}`, busy: true, long: false };
   if (!st || st.status === "free") return { text: "Free", busy: false, long: false };
   if (st.status === "reserved") return { text: "Reserved", busy: false, long: false };
@@ -86,7 +86,7 @@ function tableLine(t: DiningTable, st: TableStatus | undefined, other: string[] 
 }
 
 /** The current time, refreshed every 30 seconds, so the minutes on the table tiles keep counting. */
-function useNowMs(): number {
+export function useNowMs(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
   return now;

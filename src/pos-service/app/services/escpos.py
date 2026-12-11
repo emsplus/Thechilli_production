@@ -580,7 +580,7 @@ def render_bill(db, bill, tz: str, *, columns: int = 42, codepage: str = "pc858"
         elif pay.amount < 0:
             e.two_col(f"Returned {pay.method.value.upper()}", fm(pay.amount))
         else:
-            e.two_col(f"Payment {pay.method.value.upper()}", fm(pay.amount))
+            e.two_col(f"Payment {(getattr(pay, 'label', None) or pay.method.value).upper()}", fm(pay.amount))
     for r in bill.refunds:
         kind = "Credit note" if getattr(r, "kind", "refund") in ("amendment", "void") else "Refund"
         e.two_col(f"{kind} {r.credit_note_number}", f"-{fm(r.amount)}")

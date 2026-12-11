@@ -155,7 +155,7 @@ def void_bill(bill_id: uuid.UUID, data: VoidIn, response: Response, idempotency_
 @router.post("/bills/{bill_id}/payments", response_model=PaymentOut, status_code=201)
 def pay(bill_id: uuid.UUID, data: PaymentIn, p: Principal = Depends(require_perm(P.PAYMENTS_RECORD)),
         db: Session = Depends(get_db)):
-    return svc.add_payment(db, p, bill_id, data.idempotency_key, data.method, data.amount)
+    return svc.add_payment(db, p, bill_id, data.idempotency_key, data.method, data.amount, label=data.label)
 
 
 @router.post("/bills/{bill_id}/refunds", response_model=RefundOut, status_code=201)

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, CreditCard, QrCode, X } from "lucide-react";
+import { Banknote, Bike, CreditCard, QrCode, X } from "lucide-react";
+import { useCan } from "@/lib/useRole";
 import { Button, Keypad, Sheet } from "@chilli/ui";
 import { useLocale, useMsg, type Catalog } from "@/lib/i18n";
 import { formatCurrency } from "@/lib/money";
@@ -17,6 +18,8 @@ const KINDS: { kind: TenderKind; icon: typeof Banknote }[] = [
   { kind: "cash", icon: Banknote },
   { kind: "card", icon: CreditCard },
   { kind: "upi", icon: QrCode },
+  { kind: "swiggy", icon: Bike },
+  { kind: "zomato", icon: Bike },
 ];
 
 const MSG = {
@@ -64,13 +67,15 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
   const t = useMsg(MSG);
   const { locale } = useLocale();
   const off = usePaymentMethodsOff();
-  const kinds = KINDS.filter((k) => !(off as readonly string[]).includes(k.kind));
-  const KIND_LABEL: Record<TenderKind, string> = { cash: t("cash"), card: t("card"), upi: t("upi") };
+  const { has } = useCan();
+  // Swiggy / Zomato tiles only for a restaurant that takes marketplace orders (Aggregator orders feature).
+  const kinds = KINDS.filter((k) => !(off as readonly string[]).includes(k.kind) && (k.kind !== "swiggy" && k.kind !== "zomato" || has("aggregator")));
+  const KIND_LABEL: Record<TenderKind, string> = { cash: t("cash"), card: t("card"), upi: t("upi"), swiggy: "Swiggy", zomato: "Zomato" };
   const [kind, setKind] = useState<TenderKind>(initialKind);
   const [lines, setLines] = useState<PayLine[]>([]);
   const remainingNow = planPayment(balance, lines, kind, "").remaining;
   const [entry, setEntry] = useState<string | null>(null); // null = untouched: shows the exact remaining amount
-  const keys = useRef<Record<TenderKind, string>>({ cash: uuid(), card: uuid(), upi: uuid() }); // stable per sheet so a retry never double-books
+  const keys = useRef<Record<TenderKind, string>>({ cash: uuid(), card: uuid(), upi: uuid(), swiggy: uuid(), zomato: uuid() }); // stable per sheet so a retry never double-books
   const shown = entry ?? remainingNow;
   const plan = planPayment(balance, lines, kind, shown);
   const money = (v: string) => formatCurrency(v, currency);
@@ -142,7 +147,7 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
           </ul>
         )}
 
-        <div role="radiogroup" aria-label={t("method")} className={cn("grid gap-2", kinds.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+        <div role="radiogroup" aria-label={t("method")} className={cn("grid gap-2", kinds.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
           {kinds.map((k) => (
             <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setEntry(null); }}
               className={cn("flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold", kind === k.kind ? "border-primary bg-primary-soft text-primary-soft-fg" : "border-border bg-surface text-fg-muted hover:bg-surface-2")}>
