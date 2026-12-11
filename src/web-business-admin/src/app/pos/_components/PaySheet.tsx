@@ -90,6 +90,26 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
   // Untouched = "exact amount due" (shown in the lines above); the keypad starts empty so a typed digit never lands on
   // a two-decimal figure it cannot extend. "Exact" and the quick notes set the entry explicitly.
   const onKeypad = (next: string) => { if (validEntry(next)) setEntry(next === "" ? null : next); };
+  // Typing right after picking UPI / Card / Cash (focus is on that button, not in the keypad) must still enter the amount.
+  // The keypad takes keys itself while it has focus, so only keys from elsewhere are handled here; text fields are left alone.
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (el && (el.closest(".ch-keypad") || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      const cur = entry ?? "";
+      let next: string | null = null;
+      if (/^\d$/.test(e.key)) next = cur === "" || cur === "0" ? e.key : cur + e.key;
+      else if (e.key === "." && !cur.includes(".")) next = `${cur || "0"}.`;
+      else if (e.key === "Backspace") next = cur.slice(0, -1);
+      if (next === null) return;
+      e.preventDefault();
+      if (validEntry(next)) setEntry(next === "" ? null : next);
+    };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [open, entry]);
   const trim = (v: string) => v.replace(/\.00$/, ""); // "129.00" -> "129" so the keypad can show and extend it
   const quick = kind === "cash" ? quickNotes(plan.remaining) : [];
   const lineOf = (): PayLine => ({ kind, amount: plan.applied, tendered: kind === "cash" ? shown : undefined, key: keys.current[kind] });
@@ -157,7 +177,7 @@ export function PaySheet({ open, onClose, balance, currency, initialKind, busy, 
           </div>
         )}
 
-        <Keypad value={entry ?? ""} onChange={onKeypad} allowDecimal captureTyping label={t("keypad")} locale={locale}
+        <Keypad value={entry ?? ""} onChange={onKeypad} allowDecimal label={t("keypad")} locale={locale}
           format={(p, dec) => formatCurrency(paiseText(p), currency, dec || p % 100n !== 0n ? 2 : 0)} />
       </div>
     </Sheet>
